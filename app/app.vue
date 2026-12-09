@@ -33,6 +33,7 @@ import {
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 const d = useDefrag()
+const motion = useMotion()
 const {
   native,
   conversations,
@@ -211,7 +212,7 @@ watch(currentId, async () => {
 
 <template>
   <div class="workspace" :class="{ 'sidebar-collapsed': !sidebar }">
-    <aside v-if="sidebar" class="sidebar">
+    <aside v-show="sidebar" class="sidebar">
       <div class="brand" data-tauri-drag-region>
         <div class="brand-mark" aria-hidden="true"><span /><span /><span /><span /></div>
         <span>defrag<span class="brand-ai">ai</span></span
@@ -330,39 +331,46 @@ watch(currentId, async () => {
       </div>
 
       <div ref="scroller" class="conversation-scroll">
-        <section v-if="!current?.messages.length" class="welcome">
-          <div class="welcome-topline"><span />A LITTLE SPACE TO THINK<span /></div>
-          <div class="welcome-symbol" aria-hidden="true">
-            <div class="orbit orbit-one" />
-            <div class="orbit orbit-two" />
-            <div class="orb"><Sparkles :size="34" :stroke-width="1.2" /></div>
-            <span class="star star-one">✦</span><span class="star star-two">✧</span>
-          </div>
-          <h1>Clear your mind.<br /><em>Find your next thought.</em></h1>
-          <p class="welcome-description">
-            A quiet place for big ideas, small questions,<br />and everything you’re figuring out.
-          </p>
-          <div class="prompt-grid">
-            <button
-              v-for="prompt in prompts"
-              :key="prompt.title"
-              @click="choosePrompt(prompt.prompt)"
-            >
-              <component :is="prompt.icon" :size="19" :stroke-width="1.5" /><strong>{{
-                prompt.title
-              }}</strong
-              ><span>{{ prompt.description }}</span
-              ><ArrowUpRight class="prompt-arrow" :size="15" />
-            </button>
-          </div>
-          <div class="private-note">
-            <LockKeyhole :size="12" /> On your device. In your own space.
-          </div>
-        </section>
+        <Transition appear :css="false" @enter="motion.welcome" @enter-cancelled="motion.cancel">
+          <section v-if="!current?.messages.length" class="welcome">
+            <div class="welcome-topline"><span />A LITTLE SPACE TO THINK<span /></div>
+            <div class="welcome-symbol" aria-hidden="true">
+              <div class="orbit orbit-one" />
+              <div class="orbit orbit-two" />
+              <div class="orb"><Sparkles :size="34" :stroke-width="1.2" /></div>
+              <span class="star star-one">✦</span><span class="star star-two">✧</span>
+            </div>
+            <h1>Clear your mind.<br /><em>Find your next thought.</em></h1>
+            <p class="welcome-description">
+              A quiet place for big ideas, small questions,<br />and everything you’re figuring out.
+            </p>
+            <div class="prompt-grid">
+              <button
+                v-for="prompt in prompts"
+                :key="prompt.title"
+                @click="choosePrompt(prompt.prompt)"
+              >
+                <component :is="prompt.icon" :size="19" :stroke-width="1.5" /><strong>{{
+                  prompt.title
+                }}</strong
+                ><span>{{ prompt.description }}</span
+                ><ArrowUpRight class="prompt-arrow" :size="15" />
+              </button>
+            </div>
+            <div class="private-note">
+              <LockKeyhole :size="12" /> On your device. In your own space.
+            </div>
+          </section>
+        </Transition>
 
-        <section
-          v-else
+        <TransitionGroup
+          appear
+          v-if="current?.messages.length"
+          tag="section"
           class="messages"
+          :css="false"
+          @enter="motion.message"
+          @enter-cancelled="motion.cancel"
           aria-label="Conversation"
           aria-live="polite"
           aria-relevant="additions text"
@@ -409,7 +417,7 @@ watch(currentId, async () => {
               </div>
             </div>
           </article>
-        </section>
+        </TransitionGroup>
       </div>
 
       <div class="composer-area">
@@ -483,212 +491,220 @@ watch(currentId, async () => {
       </div>
     </main>
 
-    <div v-if="settings" class="modal-backdrop" @click.self="settings = false">
-      <section
-        class="settings-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        @keydown.tab="trapFocus"
-      >
-        <header class="modal-header">
-          <div>
-            <span class="eyebrow">MAKE YOURSELF AT HOME</span>
-            <h2 id="settings-title">Your workspace</h2>
-          </div>
-          <button
-            class="icon-button"
-            aria-label="Close settings"
-            autofocus
-            @click="settings = false"
-          >
-            <X :size="19" />
-          </button>
-        </header>
-        <div class="settings-content">
-          <div v-if="error" class="error-message" role="alert">{{ error }}</div>
-          <div class="section-label"><Cpu :size="15" />LOCAL INTELLIGENCE</div>
-          <div class="runtime-status">
+    <Transition
+      :css="false"
+      @enter="motion.openSettings"
+      @leave="motion.closeSettings"
+      @enter-cancelled="motion.cancel"
+      @leave-cancelled="motion.cancel"
+    >
+      <div v-if="settings" class="modal-backdrop" @click.self="settings = false">
+        <section
+          class="settings-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-title"
+          @keydown.tab="trapFocus"
+        >
+          <header class="modal-header">
             <div>
-              <strong>llama.cpp · CPU runtime</strong>
-              <p>
-                {{
-                  online
-                    ? 'Ready. Models load automatically when you send a message.'
-                    : 'Run Hugging Face GGUF models on this computer.'
-                }}
-              </p>
+              <span class="eyebrow">MAKE YOURSELF AT HOME</span>
+              <h2 id="settings-title">Your workspace</h2>
             </div>
-            <span class="status-pill" :class="{ connected: online }"
-              ><i class="dot" :class="{ online }" />{{ online ? 'Ready' : 'Not set up' }}</span
+            <button
+              class="icon-button"
+              aria-label="Close settings"
+              autofocus
+              @click="settings = false"
             >
-          </div>
-          <div v-if="!online" class="engine-setup">
-            <p>Install the runtime and your first Hugging Face model:</p>
-            <code>pnpm ai:setup</code>
-            <p>No Python, CUDA, account, or token required.</p>
-            <div class="flex gap-2">
-              <button
-                class="secondary-button"
-                :disabled="!native || connecting"
-                @click="d.startEngine()"
+              <X :size="19" />
+            </button>
+          </header>
+          <div class="settings-content">
+            <div v-if="error" class="error-message" role="alert">{{ error }}</div>
+            <div class="section-label"><Cpu :size="15" />LOCAL INTELLIGENCE</div>
+            <div class="runtime-status">
+              <div>
+                <strong>llama.cpp · CPU runtime</strong>
+                <p>
+                  {{
+                    online
+                      ? 'Ready. Models load automatically when you send a message.'
+                      : 'Run Hugging Face GGUF models on this computer.'
+                  }}
+                </p>
+              </div>
+              <span class="status-pill" :class="{ connected: online }"
+                ><i class="dot" :class="{ online }" />{{ online ? 'Ready' : 'Not set up' }}</span
               >
-                <Terminal :size="14" />{{ connecting ? 'Checking…' : 'Check runtime' }}</button
-              ><button
-                class="secondary-button"
-                :disabled="!native || connecting"
-                @click="d.refresh()"
-              >
-                <RefreshCw :size="14" />Refresh
-              </button>
             </div>
-          </div>
-          <div v-if="models.length" class="installed-models">
-            <label for="active-model">Active model</label
-            ><select id="active-model" v-model="model" :disabled="busy">
-              <option v-for="installed in models" :key="installed.name" :value="installed.name">
-                {{ installed.name }}
-              </option>
-            </select>
-          </div>
-          <div class="model-library">
-            <div v-for="item in library" :key="item.name" class="model-row">
-              <div class="model-icon"><HardDrive :size="17" /></div>
-              <div class="model-info">
-                <strong
-                  >{{ item.label
-                  }}<span v-if="item.tag" class="model-tag">{{ item.tag }}</span></strong
-                ><span>{{ item.description }} · ~{{ item.size }}</span>
+            <div v-if="!online" class="engine-setup">
+              <p>Install the runtime and your first Hugging Face model:</p>
+              <code>pnpm ai:setup</code>
+              <p>No Python, CUDA, account, or token required.</p>
+              <div class="flex gap-2">
+                <button
+                  class="secondary-button"
+                  :disabled="!native || connecting"
+                  @click="d.startEngine()"
+                >
+                  <Terminal :size="14" />{{ connecting ? 'Checking…' : 'Check runtime' }}</button
+                ><button
+                  class="secondary-button"
+                  :disabled="!native || connecting"
+                  @click="d.refresh()"
+                >
+                  <RefreshCw :size="14" />Refresh
+                </button>
+              </div>
+            </div>
+            <div v-if="models.length" class="installed-models">
+              <label for="active-model">Active model</label
+              ><select id="active-model" v-model="model" :disabled="busy">
+                <option v-for="installed in models" :key="installed.name" :value="installed.name">
+                  {{ installed.name }}
+                </option>
+              </select>
+            </div>
+            <div class="model-library">
+              <div v-for="item in library" :key="item.name" class="model-row">
+                <div class="model-icon"><HardDrive :size="17" /></div>
+                <div class="model-info">
+                  <strong
+                    >{{ item.label
+                    }}<span v-if="item.tag" class="model-tag">{{ item.tag }}</span></strong
+                  ><span>{{ item.description }} · ~{{ item.size }}</span>
+                </div>
+                <button
+                  v-if="models.some((m) => m.name === item.name)"
+                  class="model-select"
+                  :class="{ chosen: model === item.name }"
+                  :disabled="busy"
+                  @click="model = item.name"
+                >
+                  <Check :size="14" />{{ model === item.name ? 'Active' : 'Use' }}</button
+                ><button
+                  v-else
+                  class="download-button"
+                  :disabled="!native || !online || !!downloading"
+                  :aria-label="`Download ${item.label}`"
+                  @click="d.download(item.name)"
+                >
+                  <Download :size="15" />
+                </button>
+              </div>
+            </div>
+            <div v-if="downloading" class="download-progress">
+              <div>
+                <span>{{ downloading }} · {{ downloadStatus }}</span
+                ><button @click="d.cancelDownload()">Cancel</button>
+              </div>
+              <progress :value="downloadPercent" max="100" /><small
+                >{{ downloadPercent }}% · Downloads resume if interrupted.</small
+              >
+            </div>
+            <p class="setting-caption">
+              Downloaded directly from Hugging Face and verified with SHA-256. Models need internet
+              once; chat runs offline using llama.cpp. No hosted inference.
+            </p>
+            <p v-if="modelDir" class="setting-caption model-path">Model files: {{ modelDir }}</p>
+
+            <div class="section-label section-gap"><ShieldCheck :size="15" />PRIVACY & WINDOW</div>
+            <div class="setting-row">
+              <div>
+                <strong>Capture shield</strong>
+                <p>
+                  {{
+                    protection.active
+                      ? 'Windows reports capture exclusion active (0x11).'
+                      : 'Protect this window from supported screen captures.'
+                  }}
+                </p>
               </div>
               <button
-                v-if="models.some((m) => m.name === item.name)"
-                class="model-select"
-                :class="{ chosen: model === item.name }"
-                :disabled="busy"
-                @click="model = item.name"
+                role="switch"
+                :aria-checked="protection.active"
+                aria-label="Capture shield"
+                class="toggle"
+                :class="{ on: protection.active }"
+                :disabled="!native || !protection.supported"
+                @click="d.setProtection(!protection.active)"
               >
-                <Check :size="14" />{{ model === item.name ? 'Active' : 'Use' }}</button
-              ><button
-                v-else
-                class="download-button"
-                :disabled="!native || !online || !!downloading"
-                :aria-label="`Download ${item.label}`"
-                @click="d.download(item.name)"
-              >
-                <Download :size="15" />
+                <span />
               </button>
             </div>
-          </div>
-          <div v-if="downloading" class="download-progress">
-            <div>
-              <span>{{ downloading }} · {{ downloadStatus }}</span
-              ><button @click="d.cancelDownload()">Cancel</button>
+            <p class="privacy-explanation">
+              Uses Windows display affinity. Some recording tools and privileged monitoring can
+              still capture it. The app remains visible in Task Manager. Test with your own
+              screen-sharing tool before relying on it.
+            </p>
+            <div class="setting-row">
+              <div>
+                <strong>Always on top</strong>
+                <p>Keep your thinking space within reach.</p>
+              </div>
+              <button
+                role="switch"
+                :aria-checked="pinned"
+                aria-label="Always on top"
+                class="toggle"
+                :class="{ on: pinned }"
+                :disabled="!native"
+                @click="d.togglePin()"
+              >
+                <span />
+              </button>
             </div>
-            <progress :value="downloadPercent" max="100" /><small
-              >{{ downloadPercent }}% · Downloads resume if interrupted.</small
-            >
-          </div>
-          <p class="setting-caption">
-            Downloaded directly from Hugging Face and verified with SHA-256. Models need internet
-            once; chat runs offline using llama.cpp. No hosted inference.
-          </p>
-          <p v-if="modelDir" class="setting-caption model-path">Model files: {{ modelDir }}</p>
-
-          <div class="section-label section-gap"><ShieldCheck :size="15" />PRIVACY & WINDOW</div>
-          <div class="setting-row">
-            <div>
-              <strong>Capture shield</strong>
-              <p>
-                {{
-                  protection.active
-                    ? 'Windows reports capture exclusion active (0x11).'
-                    : 'Protect this window from supported screen captures.'
-                }}
-              </p>
+            <div class="setting-row">
+              <div>
+                <strong>Remember conversations</strong>
+                <p>
+                  {{
+                    remember
+                      ? 'Saved unencrypted in this Windows user’s app data.'
+                      : 'Off by default. Chats stay in memory until you quit.'
+                  }}
+                </p>
+              </div>
+              <button
+                role="switch"
+                :aria-checked="remember"
+                aria-label="Remember conversations"
+                class="toggle"
+                :class="{ on: remember }"
+                @click="remember = !remember"
+              >
+                <span />
+              </button>
             </div>
-            <button
-              role="switch"
-              :aria-checked="protection.active"
-              aria-label="Capture shield"
-              class="toggle"
-              :class="{ on: protection.active }"
-              :disabled="!native || !protection.supported"
-              @click="d.setProtection(!protection.active)"
-            >
-              <span />
-            </button>
-          </div>
-          <p class="privacy-explanation">
-            Uses Windows display affinity. Some recording tools and privileged monitoring can still
-            capture it. The app remains visible in Task Manager. Test with your own screen-sharing
-            tool before relying on it.
-          </p>
-          <div class="setting-row">
-            <div>
-              <strong>Always on top</strong>
-              <p>Keep your thinking space within reach.</p>
+            <div class="setting-row">
+              <div>
+                <strong>Clear all conversations</strong>
+                <p>Remove this session’s chats and saved history.</p>
+              </div>
+              <button class="clear-button" :disabled="busy" @click="d.clearHistory()">
+                <Trash2 :size="14" />Clear
+              </button>
             </div>
-            <button
-              role="switch"
-              :aria-checked="pinned"
-              aria-label="Always on top"
-              class="toggle"
-              :class="{ on: pinned }"
-              :disabled="!native"
-              @click="d.togglePin()"
-            >
-              <span />
-            </button>
-          </div>
-          <div class="setting-row">
-            <div>
-              <strong>Remember conversations</strong>
-              <p>
-                {{
-                  remember
-                    ? 'Saved unencrypted in this Windows user’s app data.'
-                    : 'Off by default. Chats stay in memory until you quit.'
-                }}
-              </p>
-            </div>
-            <button
-              role="switch"
-              :aria-checked="remember"
-              aria-label="Remember conversations"
-              class="toggle"
-              :class="{ on: remember }"
-              @click="remember = !remember"
-            >
-              <span />
-            </button>
-          </div>
-          <div class="setting-row">
-            <div>
-              <strong>Clear all conversations</strong>
-              <p>Remove this session’s chats and saved history.</p>
-            </div>
-            <button class="clear-button" :disabled="busy" @click="d.clearHistory()">
-              <Trash2 :size="14" />Clear
-            </button>
-          </div>
-          <div class="shortcut-guide">
-            <EyeOff :size="17" />
-            <div>
-              <strong>Your space, one shortcut away.</strong>
-              <p>
-                <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> shows or hides the window.
-                Escape hides it too. Quit from the system tray.
-              </p>
-              <p v-if="protection.shortcutError" class="shortcut-error">
-                Shortcut unavailable: {{ protection.shortcutError }}. Use the tray menu.
-              </p>
+            <div class="shortcut-guide">
+              <EyeOff :size="17" />
+              <div>
+                <strong>Your space, one shortcut away.</strong>
+                <p>
+                  <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> shows or hides the window.
+                  Escape hides it too. Quit from the system tray.
+                </p>
+                <p v-if="protection.shortcutError" class="shortcut-error">
+                  Shortcut unavailable: {{ protection.shortcutError }}. Use the tray menu.
+                </p>
+              </div>
             </div>
           </div>
-        </div>
-        <footer class="modal-footer">
-          <span>Defrag AI · v0.1.0</span><span>A little less noise.</span>
-        </footer>
-      </section>
-    </div>
+          <footer class="modal-footer">
+            <span>Defrag AI · v0.1.1</span><span>A little less noise.</span>
+          </footer>
+        </section>
+      </div>
+    </Transition>
   </div>
 </template>

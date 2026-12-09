@@ -245,6 +245,9 @@ importers:
       '@tauri-apps/api':
         specifier: ^2.13.0
         version: 2.13.0
+      animejs:
+        specifier: ^5.0.1
+        version: 5.0.1
       dompurify:
         specifier: ^3.3.3
         version: 3.5.1
@@ -2355,6 +2358,20 @@ packages:
       {
         integrity: sha512-I8FjmltrfnDFoZedi5CG8DghVYNhzb/Ijluz7tCSJH0xpd0484Kowhbb1XDYOxfJpU1p5wnM2X54dA+IfGyD1g==,
       }
+
+  animejs@5.0.1:
+    resolution:
+      {
+        integrity: sha512-GHtCu9uDUcVxDjGFiZ5VGN5OZSt3KExdMrtITnRXYQIZXt8GmHeImjI5uno6lDXhdEQ0SIoWbqX73m1kFaDYhw==,
+      }
+    peerDependencies:
+      '@types/three': '>=0.150.0'
+      three: '>=0.150.0'
+    peerDependenciesMeta:
+      '@types/three':
+        optional: true
+      three:
+        optional: true
 
   ansi-regex@6.6.0:
     resolution:
@@ -6740,6 +6757,8 @@ snapshots:
   agent-base@7.1.4: {}
 
   alien-signals@3.2.1: {}
+
+  animejs@5.0.1: {}
 
   ansi-regex@6.6.0: {}
 

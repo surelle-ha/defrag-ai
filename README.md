@@ -2,6 +2,8 @@
 
 A quiet local desktop assistant built with **Nuxt 4, Vue, Tauri 2, Rust, pnpm, Tailwind CSS 4, and Lucide**. Downloads GGUF models directly from **Hugging Face** and runs them with a bundled **llama.cpp** Windows CPU runtime. No Ollama, Python, CUDA, HF account, or hosted inference service is required.
 
+The interface uses a neutral black/charcoal palette with white accents. Anime.js animates the welcome screen, new messages, and Settings. Sidebar and hover transitions stay subtle, and the system’s reduced-motion preference is respected.
+
 ![Defrag AI desktop app](docs/preview.png)
 
 ## Windows setup
