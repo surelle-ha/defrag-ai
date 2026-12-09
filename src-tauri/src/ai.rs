@@ -1,0 +1,474 @@
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    io::Read,
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+    time::Duration,
+};
+use tauri::{ipc::Channel, AppHandle, Manager, State};
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Model {
+    id: String,
+    label: String,
+    repo: String,
+    revision: String,
+    file: String,
+    size: u64,
+    sha256: String,
+}
+fn catalog() -> Vec<Model> {
+    serde_json::from_str(include_str!("../../models.json")).expect("Valid bundled catalog")
+}
+fn model_entry(id: &str) -> Result<Model, String> {
+    catalog()
+        .into_iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| "Choose a model from the Hugging Face library.".into())
+}
+struct Engine {
+    child: Child,
+    url: String,
+    key: String,
+    model: String,
+}
+pub struct Inference {
+    client: reqwest::Client,
+    downloads: reqwest::Client,
+    tasks: Mutex<HashMap<String, CancellationToken>>,
+    engine: Mutex<Option<Engine>>,
+    models_dir: PathBuf,
+    runtime: PathBuf,
+    chat_gate: tokio::sync::Mutex<()>,
+    download_gate: tokio::sync::Mutex<()>,
+}
+impl Inference {
+    pub fn new(app: &AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
+        let models_dir = app.path().app_local_data_dir()?.join("models");
+        std::fs::create_dir_all(&models_dir)?;
+        #[cfg(debug_assertions)]
+        let runtime = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("runtime")
+            .join("llama-server.exe");
+        #[cfg(not(debug_assertions))]
+        let runtime = app
+            .path()
+            .resource_dir()?
+            .join("runtime")
+            .join("llama-server.exe");
+        Ok(Self {
+            client: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(3))
+                .no_proxy()
+                .build()?,
+            downloads: reqwest::Client::builder()
+                .user_agent("DefragAI/0.1")
+                .connect_timeout(Duration::from_secs(20))
+                .build()?,
+            tasks: Mutex::new(HashMap::new()),
+            engine: Mutex::new(None),
+            models_dir,
+            runtime,
+            chat_gate: tokio::sync::Mutex::new(()),
+            download_gate: tokio::sync::Mutex::new(()),
+        })
+    }
+    pub fn shutdown(&self) {
+        for token in self.tasks.lock().unwrap().values() {
+            token.cancel();
+        }
+        if let Some(mut engine) = self.engine.lock().unwrap().take() {
+            let _ = engine.child.kill();
+            let _ = engine.child.wait();
+        }
+    }
+    fn installed(&self, m: &Model) -> bool {
+        let path = self.models_dir.join(&m.file);
+        std::fs::metadata(&path)
+            .map(|v| v.len() == m.size)
+            .unwrap_or(false)
+            && std::fs::read_to_string(path.with_extension("gguf.verified"))
+                .map(|s| s.trim() == m.sha256)
+                .unwrap_or(false)
+    }
+    fn register(&self, id: &str) -> Result<CancellationToken, String> {
+        let mut tasks = self.tasks.lock().unwrap();
+        if id.is_empty() || id.len() > 128 || tasks.contains_key(id) || tasks.len() >= 2 {
+            return Err("Another request is already running.".into());
+        }
+        let token = CancellationToken::new();
+        tasks.insert(id.into(), token.clone());
+        Ok(token)
+    }
+    async fn ensure_engine(
+        &self,
+        model: &Model,
+        token: &CancellationToken,
+    ) -> Result<(String, String), String> {
+        if !self.installed(model) {
+            return Err("Download a Hugging Face model in Settings first.".into());
+        }
+        if !self.runtime.exists() {
+            return Err(
+                "llama.cpp runtime is missing. Run pnpm ai:runtime, then restart the app.".into(),
+            );
+        }
+        let (url, key) = {
+            let mut slot = self.engine.lock().unwrap();
+            let reuse = slot
+                .as_mut()
+                .map(|e| e.model == model.id && e.child.try_wait().ok().flatten().is_none())
+                .unwrap_or(false);
+            if !reuse {
+                if let Some(mut old) = slot.take() {
+                    let _ = old.child.kill();
+                    let _ = old.child.wait();
+                }
+                let listener =
+                    std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+                let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+                drop(listener);
+                let key = uuid::Uuid::new_v4().to_string();
+                let log = std::fs::File::create(
+                    self.models_dir.parent().unwrap().join("llama-server.log"),
+                )
+                .map_err(|e| e.to_string())?;
+                let mut command = Command::new(&self.runtime);
+                command
+                    .current_dir(self.runtime.parent().unwrap())
+                    .args(["--model"])
+                    .arg(self.models_dir.join(&model.file))
+                    .args([
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        &port.to_string(),
+                        "--api-key",
+                        &key,
+                        "--ctx-size",
+                        "8192",
+                        "--parallel",
+                        "1",
+                        "--n-gpu-layers",
+                        "0",
+                        "--jinja",
+                        "--no-webui",
+                        "--offline",
+                        "--reasoning",
+                        "off",
+                    ])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::from(log));
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    command.creation_flags(0x08000000);
+                }
+                let child = command
+                    .spawn()
+                    .map_err(|e| format!("Could not start llama.cpp: {e}. Run pnpm ai:runtime."))?;
+                *slot = Some(Engine {
+                    child,
+                    url: format!("http://127.0.0.1:{port}"),
+                    key,
+                    model: model.id.clone(),
+                });
+            }
+            let engine = slot.as_ref().unwrap();
+            (engine.url.clone(), engine.key.clone())
+        };
+        for _ in 0..120 {
+            if token.is_cancelled() {
+                return Err("Response stopped.".into());
+            }
+            if self
+                .client
+                .get(format!("{url}/health"))
+                .bearer_auth(&key)
+                .timeout(Duration::from_secs(2))
+                .send()
+                .await
+                .map(|r| r.status().is_success())
+                .unwrap_or(false)
+            {
+                return Ok((url, key));
+            }
+            {
+                let mut slot = self.engine.lock().unwrap();
+                if let Some(engine) = slot.as_mut() {
+                    if let Some(status) = engine.child.try_wait().map_err(|e| e.to_string())? {
+                        return Err(format!("llama.cpp exited ({status}). Check llama-server.log in the app data folder."));
+                    }
+                }
+            }
+            tokio::select! { _ = token.cancelled() => return Err("Response stopped.".into()), _ = tokio::time::sleep(Duration::from_secs(1)) => {} }
+        }
+        Err("Model loading timed out. Try the smaller 0.6B model.".into())
+    }
+}
+
+#[tauri::command]
+pub fn engine_status(state: State<Inference>) -> Value {
+    json!({ "ready": state.runtime.exists(), "models": catalog().iter().filter(|m| state.installed(m)).map(|m| json!({"name":m.id,"size":m.size})).collect::<Vec<_>>(), "modelDir": state.models_dir })
+}
+#[tauri::command]
+pub fn start_engine(state: State<Inference>) -> Result<(), String> {
+    if state.runtime.exists() {
+        Ok(())
+    } else {
+        Err(
+            "Run pnpm ai:runtime from the project folder to install llama.cpp, then restart."
+                .into(),
+        )
+    }
+}
+#[tauri::command]
+pub fn cancel_request(state: State<Inference>, request_id: String) {
+    if let Some(token) = state.tasks.lock().unwrap().get(&request_id) {
+        token.cancel();
+    }
+}
+
+// SSE events may be split at any byte, including inside UTF-8 characters.
+#[derive(Default)]
+struct SseLines {
+    buffer: Vec<u8>,
+}
+impl SseLines {
+    fn push(&mut self, bytes: &[u8]) -> Result<Vec<String>, String> {
+        self.buffer.extend_from_slice(bytes);
+        if self.buffer.len() > 4 * 1024 * 1024 {
+            return Err("Oversized inference frame.".into());
+        }
+        let mut lines = vec![];
+        while let Some(end) = self.buffer.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.buffer.drain(..=end).collect();
+            let line = std::str::from_utf8(&line)
+                .map_err(|e| e.to_string())?
+                .trim();
+            if let Some(data) = line.strip_prefix("data:") {
+                lines.push(data.trim().into());
+            }
+        }
+        Ok(lines)
+    }
+}
+#[derive(Deserialize, Serialize)]
+pub struct Message {
+    role: String,
+    content: String,
+}
+
+#[derive(Serialize)]
+pub struct ChatResult {
+    content: String,
+    stopped: bool,
+}
+
+#[tauri::command]
+pub async fn chat(
+    state: State<'_, Inference>,
+    request_id: String,
+    model: String,
+    messages: Vec<Message>,
+    on_event: Channel<Value>,
+) -> Result<ChatResult, String> {
+    let _guard = state
+        .chat_gate
+        .try_lock()
+        .map_err(|_| "A response is already running.".to_string())?;
+    if messages.is_empty()
+        || messages.len() > 400
+        || messages.iter().map(|m| m.content.len()).sum::<usize>() > 500_000
+        || messages
+            .iter()
+            .any(|m| !["system", "user", "assistant"].contains(&m.role.as_str()))
+    {
+        return Err("Conversation is too large. Start a new chat.".into());
+    }
+    let model = model_entry(&model)?;
+    let cancel = state.register(&request_id)?;
+    let mut answer = String::new();
+    let result: Result<(), String> = async {
+        let (url, key) = state.ensure_engine(&model, &cancel).await?;
+        let response = tokio::select! {
+            _ = cancel.cancelled() => return Ok(()),
+            r = state.client.post(format!("{url}/v1/chat/completions")).bearer_auth(key).json(&json!({
+                "model": model.id, "messages": messages, "stream": true, "max_tokens": 2048,
+                "temperature": 0.7, "chat_template_kwargs": { "enable_thinking": false },
+                "stream_options": {"include_usage": true}
+            })).send() => r.map_err(|e| e.to_string())?,
+        };
+        if !response.status().is_success() { return Err(format!("Inference error: {}", response.text().await.unwrap_or_default())); }
+        let mut stream = response.bytes_stream();
+        let mut parser = SseLines::default();
+        let mut done = false;
+        loop {
+            let chunk = tokio::select! {
+                _ = cancel.cancelled() => return Ok(()),
+                r = tokio::time::timeout(Duration::from_secs(180), stream.next()) => r.map_err(|_| "Inference timed out. Try a smaller model.".to_string())?,
+            };
+            let Some(chunk) = chunk else { break };
+            for line in parser.push(&chunk.map_err(|e| e.to_string())?)? {
+                if line == "[DONE]" { done = true; break; }
+                let value: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+                if let Some(error) = value.get("error") { return Err(error.to_string()); }
+                let content = value["choices"][0]["delta"]["content"].as_str().unwrap_or_default();
+                if !content.is_empty() {
+                    answer.push_str(content);
+                    on_event.send(json!({"message":{"content":content}})).map_err(|e| e.to_string())?;
+                }
+                if value["choices"][0]["finish_reason"].as_str() == Some("length") {
+                    answer.push_str("\n\n*Response reached the length limit. Ask me to continue.*");
+                    on_event.send(json!({"message":{"content":"\n\n*Response reached the length limit. Ask me to continue.*"}})).map_err(|e| e.to_string())?;
+                }
+            }
+            if done { break; }
+        }
+        if !done { return Err("The inference engine disconnected before finishing.".into()); }
+        on_event.send(json!({"done":true})).map_err(|e| e.to_string())?;
+        Ok(())
+    }.await;
+    state.tasks.lock().unwrap().remove(&request_id);
+    let stopped = cancel.is_cancelled();
+    if !stopped {
+        result?;
+    }
+    Ok(ChatResult {
+        content: answer,
+        stopped,
+    })
+}
+
+fn verify_file(path: &std::path::Path, expected: &str) -> Result<(), String> {
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; 1024 * 1024];
+    loop {
+        let n = file.read(&mut buffer).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    if format!("{:x}", hash.finalize()) != expected {
+        return Err("Model checksum mismatch. Download it again.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pull_model(
+    state: State<'_, Inference>,
+    request_id: String,
+    model: String,
+    on_event: Channel<Value>,
+) -> Result<(), String> {
+    let _guard = state
+        .download_gate
+        .try_lock()
+        .map_err(|_| "A model download is already running.".to_string())?;
+    let model = model_entry(&model)?;
+    let cancel = state.register(&request_id)?;
+    let result = async {
+        let target = state.models_dir.join(&model.file);
+        if state.installed(&model) { on_event.send(json!({"status":"success"})).map_err(|e| e.to_string())?; return Ok(()); }
+        let partial = target.with_extension("gguf.part");
+        let mut offset = tokio::fs::metadata(&partial).await.map(|m| m.len()).unwrap_or(0);
+        if offset > model.size { tokio::fs::remove_file(&partial).await.map_err(|e| e.to_string())?; offset = 0; }
+        if offset < model.size {
+            let url = format!("https://huggingface.co/{}/resolve/{}/{}", model.repo, model.revision, model.file);
+            let mut request = state.downloads.get(url);
+            if offset > 0 { request = request.header(reqwest::header::RANGE, format!("bytes={offset}-")); }
+            let response = tokio::select! { _ = cancel.cancelled() => return Ok(()), r = request.send() => r.map_err(|e| e.to_string())? };
+            if !response.status().is_success() { return Err(format!("Hugging Face download failed: {}", response.status())); }
+            if offset > 0 && response.status() != reqwest::StatusCode::PARTIAL_CONTENT { offset = 0; }
+            if offset > 0 {
+                let expected = format!("bytes {offset}-");
+                if !response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).unwrap_or_default().starts_with(&expected) {
+                    return Err("Invalid resume response from model host. Retry the download.".into());
+                }
+            }
+            let mut file = tokio::fs::OpenOptions::new().create(true).write(true).append(offset > 0).truncate(offset == 0).open(&partial).await.map_err(|e| e.to_string())?;
+            let mut stream = response.bytes_stream();
+            let mut last = std::time::Instant::now();
+            loop {
+                let chunk = tokio::select! { _ = cancel.cancelled() => return Ok(()), r = tokio::time::timeout(Duration::from_secs(90), stream.next()) => r.map_err(|_| "Model download timed out. Retry to resume.".to_string())? };
+                let Some(chunk) = chunk else { break };
+                let chunk = chunk.map_err(|e| e.to_string())?;
+                offset += chunk.len() as u64;
+                if offset > model.size { return Err("Model download exceeded expected size.".into()); }
+                file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+                if last.elapsed() > Duration::from_millis(100) {
+                    on_event.send(json!({"status":"Downloading from Hugging Face", "total":model.size,"completed":offset})).map_err(|e| e.to_string())?;
+                    last = std::time::Instant::now();
+                }
+            }
+            file.flush().await.map_err(|e| e.to_string())?;
+        }
+        if offset != model.size { return Err("Download incomplete. Retry to resume.".into()); }
+        on_event.send(json!({"status":"Verifying SHA-256…","total":model.size,"completed":model.size})).map_err(|e| e.to_string())?;
+        let check_path = partial.clone(); let expected = model.sha256.clone();
+        if let Err(error) = tauri::async_runtime::spawn_blocking(move || verify_file(&check_path, &expected)).await.map_err(|e| e.to_string())? {
+            let _ = tokio::fs::remove_file(&partial).await; return Err(error);
+        }
+        if cancel.is_cancelled() { return Ok(()); }
+        // A previously corrupt final file is replaced only after verification.
+        if target.exists() { tokio::fs::remove_file(&target).await.map_err(|e| e.to_string())?; }
+        tokio::fs::rename(&partial, &target).await.map_err(|e| e.to_string())?;
+        tokio::fs::write(target.with_extension("gguf.verified"), &model.sha256).await.map_err(|e| e.to_string())?;
+        on_event.send(json!({"status":"success","total":model.size,"completed":model.size})).map_err(|e| e.to_string())?;
+        Ok(())
+    }.await;
+    state.tasks.lock().unwrap().remove(&request_id);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fragmented_unicode_sse() {
+        let mut parser = SseLines::default();
+        let mut output = vec![];
+        let input = "data: {\"content\":\"世界 🌿\"}\r\n\r\ndata: [DONE]\n\n";
+        for byte in input.as_bytes() {
+            output.extend(parser.push(&[*byte]).unwrap());
+        }
+        assert_eq!(
+            serde_json::from_str::<Value>(&output[0]).unwrap()["content"],
+            "世界 🌿"
+        );
+        assert_eq!(output[1], "[DONE]");
+    }
+    #[test]
+    fn catalog_is_pinned_and_paths_are_local() {
+        for model in catalog() {
+            assert_eq!(model.sha256.len(), 64);
+            assert_eq!(model.revision.len(), 40);
+            assert!(!model.file.contains('/') && !model.file.contains('\\'));
+            assert!(model.size > 100_000_000);
+        }
+        assert!(model_entry("../../secret").is_err());
+    }
+    #[test]
+    fn checksum_verification() {
+        let path = std::env::temp_dir().join(format!("defrag-test-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, b"abc").unwrap();
+        assert!(verify_file(
+            &path,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        )
+        .is_ok());
+        assert!(verify_file(&path, "wrong").is_err());
+        std::fs::remove_file(path).unwrap();
+    }
+}

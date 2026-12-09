@@ -1,0 +1,11 @@
+node_modules/
+.nuxt/
+.output/
+dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/runtime/
+.env
+*.log
+.DS_Store
+work/

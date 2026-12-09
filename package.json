@@ -1,0 +1,43 @@
+{
+  "name": "defrag-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "scripts": {
+    "dev": "nuxt dev --host 127.0.0.1 --port 1420",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "typecheck": "nuxt typecheck",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "desktop:build": "tauri build",
+    "ai:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-ai.ps1",
+    "ai:runtime": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-ai.ps1 -RuntimeOnly",
+    "check:prerequisites": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/doctor.ps1",
+    "test:native": "node scripts/smoke-native.mjs",
+    "format": "prettier --ignore-path .gitignore --write .",
+    "format:check": "prettier --ignore-path .gitignore --check .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.89.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/api": "^2.13.0",
+    "dompurify": "^3.3.3",
+    "marked": "^17.0.1",
+    "nuxt": "^4.7.1",
+    "tailwindcss": "^4.3.5",
+    "vue": "^3.5.30"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@tauri-apps/cli": "^2.11.4",
+    "@types/node": "^26.0.0",
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.0",
+    "vitest": "^4.1.0",
+    "vue-tsc": "^3.2.0"
+  }
+}

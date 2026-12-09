@@ -1,0 +1,55 @@
+param([ValidateSet('qwen3:0.6b', 'qwen3:1.7b', 'qwen3:4b')][string]$Model = 'qwen3:0.6b', [switch]$RuntimeOnly)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$runtimeDir = Join-Path $projectRoot 'src-tauri\runtime'
+$cacheDir = Join-Path $projectRoot 'work\downloads'
+New-Item -ItemType Directory -Force -Path $runtimeDir, $cacheDir | Out-Null
+
+# Pinned official Windows CPU release. No Python, CUDA, HF token, or Ollama needed.
+$runtimeTag = 'b12977'
+$runtimeHash = '1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8'
+$archive = Join-Path $cacheDir "llama-$runtimeTag-win-cpu-x64.zip"
+if (!(Test-Path (Join-Path $runtimeDir 'llama-server.exe'))) {
+    Write-Output 'Downloading llama.cpp Windows CPU runtime (26 MB)...'
+    if (!(Test-Path -LiteralPath $archive)) {
+        & curl.exe --fail --location --retry 3 --output $archive "https://github.com/ggml-org/llama.cpp/releases/download/$runtimeTag/llama-$runtimeTag-bin-win-cpu-x64.zip"
+        if ($LASTEXITCODE -ne 0) { throw 'Runtime download failed. Re-run pnpm ai:setup.' }
+    }
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $runtimeHash) {
+        Remove-Item -LiteralPath $archive
+        throw 'Runtime checksum mismatch. Re-run pnpm ai:setup to download again.'
+    }
+    Expand-Archive -LiteralPath $archive -DestinationPath $runtimeDir -Force
+    if (!(Test-Path (Join-Path $runtimeDir 'llama-server.exe'))) { throw 'Runtime archive layout changed.' }
+}
+if (!(Test-Path (Join-Path $runtimeDir 'LICENSE-llama.cpp'))) {
+    Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/ggml-org/llama.cpp/$runtimeTag/LICENSE" -OutFile (Join-Path $runtimeDir 'LICENSE-llama.cpp')
+}
+& (Join-Path $runtimeDir 'llama-server.exe') --version
+if ($LASTEXITCODE -ne 0) { throw 'llama.cpp could not start. Install Microsoft Visual C++ 2015-2022 Redistributable x64.' }
+if ($RuntimeOnly) { Write-Output 'llama.cpp runtime ready.'; exit 0 }
+
+$catalog = Get-Content -LiteralPath (Join-Path $projectRoot 'models.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$entry = $catalog | Where-Object id -EQ $Model
+$modelDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'com.defragai.desktop\models'
+New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+$target = Join-Path $modelDir $entry.file
+$partial = "$target.part"
+if (!(Test-Path -LiteralPath $target)) {
+    Write-Output "Downloading $($entry.label) directly from Hugging Face ($([Math]::Round($entry.size / 1MB)) MB)..."
+    if ((Test-Path -LiteralPath $partial) -and (Get-Item -LiteralPath $partial).Length -gt $entry.size) { Remove-Item -LiteralPath $partial }
+    if (!(Test-Path -LiteralPath $partial) -or (Get-Item -LiteralPath $partial).Length -lt $entry.size) {
+        & curl.exe --fail --location --retry 3 --continue-at - --output $partial "https://huggingface.co/$($entry.repo)/resolve/$($entry.revision)/$($entry.file)"
+        if ($LASTEXITCODE -ne 0) { throw 'Model download interrupted. Re-run pnpm ai:setup to resume.' }
+    }
+    if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+        Remove-Item -LiteralPath $partial
+        throw 'Model checksum mismatch. Re-run to download a clean copy.'
+    }
+    Move-Item -LiteralPath $partial -Destination $target
+} elseif ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+    throw "Existing model failed verification: $target"
+}
+[IO.File]::WriteAllText("$target.verified", $entry.sha256)
+Write-Output "Ready: $($entry.label). Run pnpm desktop."
