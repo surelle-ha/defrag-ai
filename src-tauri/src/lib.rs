@@ -1,5 +1,7 @@
 mod ai;
 mod device;
+#[cfg(windows)]
+mod taskbar;
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{
@@ -100,6 +102,8 @@ pub fn run() {
                 .ok_or("Main window missing")?;
             #[cfg(windows)]
             window.set_content_protected(true)?;
+            #[cfg(windows)]
+            taskbar::configure(app.handle(), &window)?;
             let state = app.state::<WindowState>();
             if let Err(error) = app.global_shortcut().on_shortcut(
                 "CommandOrControl+Shift+Space",

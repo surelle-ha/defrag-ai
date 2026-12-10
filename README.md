@@ -89,7 +89,7 @@ Settings → Conversations has **Auto-compact long conversations**, enabled by d
 
 Settings → About shows the app version and detected host name, OS/version, architecture, processor, logical threads, memory, device class, and model storage volume. The model selector also shows remaining and total storage immediately below the active model field. Device metrics refresh periodically and can be refreshed from About.
 
-Click an uploaded image in a pending attachment or chat message to open a larger viewer. It supports fit/zoom, scrolling, a close button, Escape, keyboard focus trapping, and restoring focus to the original thumbnail. The sidebar brand and Beta badge align with the titlebar model picker and remain above modal backdrops.
+Click an uploaded image in a pending attachment or chat message to open a larger viewer. It supports fit/zoom, scrolling, a close button, Escape, keyboard focus trapping, and restoring focus to the original thumbnail. The larger, softly blended sidebar portrait aligns with the titlebar model picker and remains above modal backdrops. The header omits redundant Beta and local-model badges.
 
 ## Capture shield
 

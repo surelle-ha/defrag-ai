@@ -100,10 +100,7 @@ onMounted(() =>
     @keydown.tab="trap"
   >
     <header class="modal-header">
-      <div>
-        <span class="eyebrow">YOUR WORKSPACE</span>
-        <h2 id="settings-title">Settings</h2>
-      </div>
+      <h2 id="settings-title">Settings</h2>
       <button class="icon-button" aria-label="Close settings" @click="emit('close')">
         <X :size="18" />
       </button>

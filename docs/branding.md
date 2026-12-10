@@ -10,6 +10,8 @@ Sources: [Hex-Rays: Madame de Maintenon and the IDA identity](https://hex-rays.c
 
 Defrag AI uses an original fictional scholar, tightly cropped to the face and collar. Large illuminated facial planes stand out from charcoal hair and background, keeping the portrait recognizable at small Windows icon sizes. The palette is neutral black, gray, and chalk white. Soft oil-paint brushwork and canvas texture give it the requested painted quality.
 
+The sidebar displays a larger 42-pixel portrait with a soft radial CSS mask so the edges blend into the sidebar. Windows receives a separate large taskbar icon, and the installer refreshes only shortcuts targeting Defrag AI with an explicit portrait ICO resource.
+
 Generated using the built-in OpenAI image_gen tool, with no image inputs. The generated master was copied into the repository and platform sizes were exported with Tauri's icon generator. The original generated master is retained.
 
 - Master and web asset: `public/icon.png`.

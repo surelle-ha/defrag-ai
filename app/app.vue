@@ -279,8 +279,7 @@ watch(currentId, async () => {
     <aside v-show="sidebar" class="sidebar">
       <div class="brand" data-tauri-drag-region>
         <div class="brand-mark" aria-hidden="true"><BrandIcon /></div>
-        <span>defrag<span class="brand-ai">ai</span></span
-        ><span class="version">BETA</span>
+        <span>defrag<span class="brand-ai">ai</span></span>
       </div>
       <button class="new-chat" :disabled="busy" @click="d.newChat()">
         <Plus :size="17" /> New conversation <kbd>Ctrl N</kbd>
@@ -332,7 +331,6 @@ watch(currentId, async () => {
         <button class="model-picker" @click="settings = true">
           {{ modelLabel }}<ChevronDown :size="13" />
         </button>
-        <span class="local-label">LOCAL</span>
         <div class="titlebar-spacer" data-tauri-drag-region />
         <button
           class="capture-badge"

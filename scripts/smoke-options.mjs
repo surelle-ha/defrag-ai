@@ -65,12 +65,18 @@ try {
     await open('Models & device')
     await expect(page.locator('.storage-remaining')).toContainText('remaining storage')
     const centers = await page.evaluate(() =>
-      ['.brand', '.version', '.model-picker'].map((s) => {
+      ['.brand', '.brand-mark', '.model-picker'].map((s) => {
         const b = document.querySelector(s).getBoundingClientRect()
         return b.y + b.height / 2
       }),
     )
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1.5)
+    await expect(page.locator('.brand .version')).toHaveCount(0)
+    await expect(page.locator('.titlebar .local-label')).toHaveCount(0)
+    await expect(page.getByText('YOUR WORKSPACE', { exact: true })).toHaveCount(0)
+    expect(
+      (await page.locator('.settings-modal .modal-header').boundingBox()).height,
+    ).toBeLessThanOrEqual(54)
     await page.getByRole('button', { name: 'About', exact: true }).click()
     await expect(page.locator('.about-brand')).toContainText(appVersion)
     await expect(page.locator('.device-details')).toContainText('Processor')
