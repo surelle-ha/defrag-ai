@@ -1,6 +1,13 @@
 param([string]$Model = 'qwen3:0.6b', [switch]$RuntimeOnly)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+function Get-Sha256([string]$Path) {
+    # Use .NET directly: hosted Windows shells may not expose Get-FileHash.
+    $stream = [IO.File]::OpenRead($Path)
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $algorithm.Dispose(); $stream.Dispose() }
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $runtimeDir = Join-Path $projectRoot 'src-tauri\runtime'
 $cacheDir = Join-Path $projectRoot 'work\downloads'
@@ -16,7 +23,7 @@ if (!(Test-Path (Join-Path $runtimeDir 'llama-server.exe'))) {
         & curl.exe --fail --location --retry 3 --output $archive "https://github.com/ggml-org/llama.cpp/releases/download/$runtimeTag/llama-$runtimeTag-bin-win-cpu-x64.zip"
         if ($LASTEXITCODE -ne 0) { throw 'Runtime download failed. Re-run pnpm ai:setup.' }
     }
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $runtimeHash) {
+    if ((Get-Sha256 $archive) -ne $runtimeHash) {
         Remove-Item -LiteralPath $archive
         throw 'Runtime checksum mismatch. Re-run pnpm ai:setup to download again.'
     }
@@ -50,12 +57,12 @@ if (!(Test-Path -LiteralPath $target)) {
         & curl.exe --fail --location --retry 3 --continue-at - --output $partial "https://huggingface.co/$($entry.repo)/resolve/$($entry.revision)/$($entry.file)"
         if ($LASTEXITCODE -ne 0) { throw 'Model download interrupted. Re-run pnpm ai:setup to resume.' }
     }
-    if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+    if ((Get-Sha256 $partial) -ne $entry.sha256) {
         Remove-Item -LiteralPath $partial
         throw 'Model checksum mismatch. Re-run to download a clean copy.'
     }
     Move-Item -LiteralPath $partial -Destination $target
-} elseif ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+} elseif ((Get-Sha256 $target) -ne $entry.sha256) {
     throw "Existing model failed verification: $target"
 }
 [IO.File]::WriteAllText("$target.verified", $entry.sha256)
