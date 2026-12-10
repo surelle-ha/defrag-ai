@@ -9,6 +9,29 @@ export function useRag(
   const activity = ref('')
   const progress = ref(0)
   const error = ref('')
+  const retrieval = ref({ mode: 'threshold', threshold: 0.5 })
+  onMounted(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('defrag.retrieval') || 'null')
+      if (
+        saved &&
+        ['closest', 'threshold'].includes(saved.mode) &&
+        Number.isFinite(saved.threshold) &&
+        saved.threshold >= 0 &&
+        saved.threshold <= 1
+      )
+        retrieval.value = saved
+    } catch {}
+  })
+  watch(
+    retrieval,
+    (value) => {
+      try {
+        localStorage.setItem('defrag.retrieval', JSON.stringify(value))
+      } catch {}
+    },
+    { deep: true },
+  )
   let unlisten: UnlistenFn | undefined
   async function refresh() {
     if (isTauri()) status.value = await invoke<RagStatus>('rag_status')
@@ -90,6 +113,7 @@ export function useRag(
   })
   onUnmounted(() => unlisten?.())
   return {
+    retrieval,
     status,
     working,
     activity,

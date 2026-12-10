@@ -499,6 +499,7 @@ pub struct ChatResult {
     tokens_per_second: Option<f64>,
     content: String,
     stopped: bool,
+    truncated: bool,
 }
 
 #[tauri::command]
@@ -550,6 +551,40 @@ pub async fn chat(
     let mut tokens_per_second = None;
     let mut prompt_tokens = None;
     let mut generated_tokens = None;
+    let mut truncated = false;
+    let estimated_input: usize = messages
+        .iter()
+        .map(|m| {
+            if let Some(text) = m.content.as_str() {
+                text.len().div_ceil(3) + 8
+            } else {
+                m.content
+                    .as_array()
+                    .map(|parts| {
+                        parts
+                            .iter()
+                            .map(|p| {
+                                if p["type"] == "image_url" {
+                                    1024
+                                } else {
+                                    p["text"].as_str().unwrap_or_default().len().div_ceil(3)
+                                }
+                            })
+                            .sum::<usize>()
+                            + 8
+                    })
+                    .unwrap_or(8)
+            }
+        })
+        .sum();
+    let output_tokens = if compact {
+        256
+    } else {
+        model
+            .context_size
+            .saturating_sub(estimated_input + 128)
+            .clamp(256, 8192)
+    };
     let result: Result<(), String> = async {
         on_event.send(json!({"status":"Loading local model…"})).map_err(|e| e.to_string())?;
         let (url, key) = state.ensure_engine(&model, &cancel).await?;
@@ -558,7 +593,7 @@ pub async fn chat(
             _ = cancel.cancelled() => return Ok(()),
             r = state.client.post(format!("{url}/v1/chat/completions")).bearer_auth(key).json(&{
                 let mut payload = json!({
-                "model": model.id, "messages": messages, "stream": true, "max_tokens": if compact { 256 } else { 1024 },
+                "model": model.id, "messages": messages, "stream": true, "max_tokens": output_tokens,
                 "temperature": if compact { 0.2 } else { 0.7 }, "chat_template_kwargs": { "enable_thinking": false },
                 "stream_options": {"include_usage": true}
                 });
@@ -589,8 +624,7 @@ pub async fn chat(
                     on_event.send(json!({"message":{"content":content}})).map_err(|e| e.to_string())?;
                 }
                 if value["choices"][0]["finish_reason"].as_str() == Some("length") {
-                    answer.push_str("\n\n*Response reached the length limit. Ask me to continue.*");
-                    on_event.send(json!({"message":{"content":"\n\n*Response reached the length limit. Ask me to continue.*"}})).map_err(|e| e.to_string())?;
+                    truncated = true;
                 }
             }
             if done { break; }
@@ -627,6 +661,7 @@ pub async fn chat(
         tokens_per_second,
         content: answer,
         stopped,
+        truncated,
     })
 }
 
@@ -643,6 +678,59 @@ fn verify_file(path: &std::path::Path, expected: &str) -> Result<(), String> {
     }
     if format!("{:x}", hash.finalize()) != expected {
         return Err("Model checksum mismatch. Download it again.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_model(state: State<'_, Inference>, model: String) -> Result<(), String> {
+    let _chat = state
+        .chat_gate
+        .try_lock()
+        .map_err(|_| "Stop the current reply before deleting a model.")?;
+    let _download = state
+        .download_gate
+        .try_lock()
+        .map_err(|_| "Wait for the model download to finish.")?;
+    let model = model_entry(&model)?;
+    {
+        let mut slot = state.engine.lock().unwrap();
+        if slot.as_ref().is_some_and(|e| e.model == model.id) {
+            if let Some(mut engine) = slot.take() {
+                let _ = engine.child.kill();
+                let _ = engine.child.wait();
+            }
+        }
+    }
+    let other_models: Vec<_> = catalog()
+        .into_iter()
+        .filter(|m| m.id != model.id && state.installed(m))
+        .collect();
+    remove_model_files(&state.models_dir, &model, &other_models)
+}
+fn remove_model_files(
+    root: &std::path::Path,
+    model: &Model,
+    other_models: &[Model],
+) -> Result<(), String> {
+    for asset in model.assets() {
+        if other_models
+            .iter()
+            .any(|m| m.assets().iter().any(|a| a.file == asset.file))
+        {
+            continue;
+        }
+        let target = root.join(&asset.file);
+        for file in [
+            target.clone(),
+            target.with_extension("gguf.verified"),
+            target.with_extension("gguf.part"),
+        ] {
+            if file.exists() {
+                std::fs::remove_file(file)
+                    .map_err(|e| format!("Could not remove model file: {e}"))?;
+            }
+        }
     }
     Ok(())
 }
@@ -725,6 +813,30 @@ pub async fn pull_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn deleting_model_removes_only_its_assets_and_keeps_shared_files() {
+        let root =
+            std::env::temp_dir().join(format!("defrag-model-delete-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let model = model_entry("qwen3:0.6b").unwrap();
+        let target = root.join(&model.file);
+        let files = [
+            target.clone(),
+            target.with_extension("gguf.verified"),
+            target.with_extension("gguf.part"),
+        ];
+        for file in &files {
+            std::fs::write(file, b"owned fixture").unwrap();
+        }
+        std::fs::write(root.join("keep.txt"), b"unrelated").unwrap();
+        remove_model_files(&root, &model, &[model.clone()]).unwrap();
+        assert!(target.exists());
+        remove_model_files(&root, &model, &[]).unwrap();
+        assert!(files.iter().all(|p| !p.exists()));
+        assert!(root.join("keep.txt").exists());
+        std::fs::remove_file(root.join("keep.txt")).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
     #[test]
     fn fragmented_unicode_sse() {
         let mut parser = SseLines::default();

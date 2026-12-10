@@ -88,8 +88,7 @@ try {
   await check('Memory options persist; automatic facts are recalled across chats', async () => {
     await open('Memories')
     await toggle('Use saved memories', true)
-    if (await page.locator('.memory-item').count())
-      await page.getByRole('button', { name: 'Clear all memories', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Memory notebook', exact: true }).fill('')
     await toggle('Auto-save memories', true)
     await page.getByLabel('Memory profile', { exact: true }).selectOption('expanded')
     await page.reload()
@@ -102,7 +101,9 @@ try {
     await newChat()
     await send('My name is Willow.')
     await open('Memories')
-    await expect(page.locator('.memory-item textarea')).toHaveValue('My name is Willow.')
+    await expect(page.getByRole('textbox', { name: 'Memory notebook', exact: true })).toHaveValue(
+      /My name is Willow\./,
+    )
     await page.screenshot({ path: path.join(out, 'memory-options.png') })
     await close()
     await newChat()
@@ -118,7 +119,9 @@ try {
     await newChat()
     await send('My name is Juniper.')
     await open('Memories')
-    await expect(page.locator('.memory-item textarea')).toHaveValue('My name is Willow.')
+    await expect(page.getByRole('textbox', { name: 'Memory notebook', exact: true })).toHaveValue(
+      /My name is Willow\./,
+    )
     await toggle('Use saved memories', true)
     await toggle('Auto-save memories', false)
     await page.getByLabel('Memory profile', { exact: true }).selectOption('balanced')

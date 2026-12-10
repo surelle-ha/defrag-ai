@@ -52,6 +52,7 @@ async function closeSearch() {
 const input = () => page.getByRole('textbox', { name: 'Message Defrag AI', exact: true })
 try {
   originalIds = (await call('rag_status')).documents.map((d) => d.id).sort()
+  await call('write_memory', { markdown: '# Memory\n\nI prefer charcoal interfaces' })
   await page.evaluate(() => {
     const original = [
       { id: 'original-u', role: 'user', content: 'The keyword is NEBULA-42.' },
@@ -85,18 +86,6 @@ try {
             { id: 'b0', label: 'Original', messages: original },
             { id: 'b1', label: 'Edited', messages: current },
           ],
-        },
-      ]),
-    )
-    localStorage.setItem(
-      'defrag.memories',
-      JSON.stringify([
-        {
-          id: 'charcoal',
-          text: 'I prefer charcoal interfaces',
-          createdAt: 1,
-          updatedAt: 1,
-          important: true,
         },
       ]),
     )
@@ -164,7 +153,7 @@ try {
   await check('Search navigates to models, memories, API-key settings, and shortcuts', async () => {
     for (const [term, category, focus] of [
       ['qwen3:0.6b', 'Models & device', 'qwen3:0.6b'],
-      ['charcoal', 'Memories', 'charcoal'],
+      ['charcoal', 'Memories', 'notebook'],
       ['api key', 'Web search', null],
     ]) {
       await search(term)

@@ -1,4 +1,15 @@
-# Defrag AI 0.5.0 verification
+# Defrag AI 0.6.0 verification
+
+- **39 frontend unit tests**, Nuxt typecheck, and **12 Rust unit tests** passed. The continuation test streams both automatic passes, injects a late previous-pass chunk, and then manually continues the same reply; no duplicate chunk or extra assistant bubble remains.
+- **7 native checks** passed using a dedicated WebView profile: separate four-step onboarding, message/edit/control geometry, preparation timer and session-bin alignment, one Profile SpotlightCard, physical Markdown notebook persistence and automatic identity updates, RAG retrieval modes, installed-model deletion confirmation/cancellation, and a real long answer. No renderer errors occurred.
+- The real local model produced **3,523 completion tokens** in the final long-answer check, exceeding the previous 1,024-token cap without the old appended notice. An earlier run produced 1,827 tokens. Normal output is now estimated from available context, up to 8,192 tokens per pass; finite model context and model-chosen stopping still apply.
+- The Library fixture returned **3 passages** in closest mode and **28 references** in threshold mode, within the requested context budget. This result includes the existing index; no original document names or excerpts are recorded here. Threshold settings survived reload. All preexisting document IDs were preserved and the fixture was removed.
+- The notebook’s real `memory.md` content matched the editor. Updating the user’s name preserved an unrelated project section, replaced the previous recognized name, and survived reload. The notebook and usage database stayed inside the test profile.
+- Browser geometry checks additionally placed the blinking cursor after the last prose/code glyph, confirmed code-copy hover visibility without header padding, and checked the same chat/Profile surfaces. Native tests cancelled deletion of an installed model; Rust tests actually removed only temporary owned weight/verification/partial files and preserved unrelated/shared files.
+- Production frontend generation and Windows packaging passed. Test processes/debuggers were closed before installing and relaunching the normal profile. Two older orphaned inference processes with no live Defrag parent were stopped during restart.
+- The installed final package was rechecked for version 0.6.0, capture affinity 0x11, one Profile card, persisted notebook content, and a real streamed reply. The test app exited cleanly; normal-profile launch has no remote debugger.
+
+## Earlier 0.5.0 verification
 
 - **34 frontend unit tests**, Nuxt typecheck, production generation, and **9 Rust unit tests** passed. Formatting, Rust formatting, and Git whitespace checks passed.
 - **6 native integration checks** passed against the production Windows executable: full-width topbar and horizontal Library/Settings controls; compact prompt alignment; search navigation across saved chat versions; models, memories, API-key settings and shortcuts; indexed document passages and Library navigation; a real local response; and the smaller window with sidebar collapse.

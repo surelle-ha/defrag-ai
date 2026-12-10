@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import { Check, Download, X, Cpu, Pin, Trash2 } from '@lucide/vue'
+import { Check, Download, X, Cpu, Trash2 } from '@lucide/vue'
 import type { useDefrag } from '~/composables/useDefrag'
 import { MEMORY_PROFILES, memoryBudget } from '~/utils/memory'
 import { version as appVersion } from '../../package.json'
@@ -28,6 +28,7 @@ const {
   pinned,
   remember,
   memories,
+  memoryDocument,
   memoryEnabled,
   conversationOptions,
   activeModel,
@@ -38,13 +39,18 @@ const currentMemoryBudget = computed(() =>
 )
 const category = ref(props.initialCategory || 'models')
 const clearConfirmation = ref(false)
+const deleteModelId = ref('')
+async function confirmDeleteModel() {
+  const id = deleteModelId.value
+  deleteModelId.value = ''
+  await d.deleteModel(id)
+}
 function confirmClearHistory() {
   d.clearHistory()
   clearConfirmation.value = false
 }
 const capability = ref('all')
-const memoryDraft = ref('')
-const edits = reactive<Record<string, string>>({})
+const memoryPreview = ref(false)
 const panel = ref<HTMLElement>()
 const items = [
   {
@@ -81,9 +87,6 @@ const filtered = computed(() =>
   ),
 )
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`
-function addMemory() {
-  if (d.addMemory(memoryDraft.value)) memoryDraft.value = ''
-}
 function trap(event: KeyboardEvent) {
   const nodes = Array.from(
     panel.value?.querySelectorAll<HTMLElement>(
@@ -229,7 +232,7 @@ onMounted(async () => {
                 v-if="models.some((m) => m.name === item.id)"
                 class="model-select"
                 :class="{ chosen: model === item.id }"
-                :disabled="busy"
+                :disabled="busy || !!d.deletingModel.value"
                 :aria-label="`Use ${item.label}`"
                 @click="model = item.id"
               >
@@ -242,6 +245,15 @@ onMounted(async () => {
                 @click="d.download(item.id)"
               >
                 <Download :size="15" />
+              </button>
+              <button
+                v-if="models.some((m) => m.name === item.id)"
+                class="icon-button model-delete"
+                :aria-label="`Delete ${item.label}`"
+                :disabled="busy || !!downloading || !!d.deletingModel.value"
+                @click="deleteModelId = item.id"
+              >
+                <Trash2 :size="15" />
               </button>
             </div>
           </div>
@@ -319,9 +331,9 @@ onMounted(async () => {
             </button>
           </div>
           <p class="setting-caption">
-            Useful details can be saved automatically, or you can add a memory here. Memories are
-            stored locally, separately from chat history. Turning this off stops saving from chat
-            and excludes memories from replies; existing entries remain editable.
+            Useful details can be saved automatically, or you can edit the notebook below. Memories
+            are stored locally, separately from chat history. Turning this off stops saving from
+            chat and excludes memories from replies; the notebook remains editable.
           </p>
           <div class="setting-row">
             <div>
@@ -360,64 +372,40 @@ onMounted(async () => {
             <p class="setting-caption">
               Larger profiles bring more saved details into each chat and leave less room for
               conversation. Current model budget: up to {{ currentMemoryBudget }} estimated tokens.
-              Important memories are included first.
+              The notebook is read from the top, within this budget.
             </p>
           </div>
-          <p class="setting-caption">
-            {{ memories.length }} / 50 memories. Pin important facts to prioritize them. Other
-            entries use newest first; the oldest unpinned entry is replaced when full. Your memory
-            profile limits how much is included in each request.
-          </p>
-          <form class="memory-add" @submit.prevent="addMemory">
-            <label class="sr-only" for="memory-draft">New memory</label
-            ><input
-              id="memory-draft"
-              v-model="memoryDraft"
-              maxlength="240"
-              placeholder="Something you’d like me to remember…"
-            /><button class="secondary-button" :disabled="!memoryDraft.trim()">Add</button>
-          </form>
-          <div
-            v-for="memory in memories"
-            :key="memory.id"
-            :data-search-id="memory.id"
-            class="memory-item"
-          >
-            <textarea
-              :aria-label="`Memory ${memory.text}`"
-              :value="edits[memory.id] ?? memory.text"
-              maxlength="240"
-              rows="2"
-              @input="edits[memory.id] = ($event.target as HTMLTextAreaElement).value"
-            />
-            <div>
-              <button
-                :aria-label="`Pin memory ${memory.text}`"
-                :aria-pressed="memory.important"
-                class="icon-button"
-                @click="d.updateMemory(memory.id, memory.text, !memory.important)"
-              >
-                <Pin :size="14" /></button
-              ><span>{{ memory.important ? 'Pinned' : 'Standard' }}</span
-              ><button
-                class="secondary-button"
-                @click="
-                  d.updateMemory(memory.id, edits[memory.id] ?? memory.text, memory.important)
-                "
-              >
-                Save</button
-              ><button
-                class="icon-button"
-                :aria-label="`Delete memory ${memory.text}`"
-                @click="d.deleteMemory(memory.id)"
-              >
-                <Trash2 :size="14" />
+          <div class="memory-notebook" data-search-id="notebook">
+            <div class="profile-section-heading">
+              <h4>Memory.md</h4>
+              <button class="secondary-button" @click="memoryPreview = !memoryPreview">
+                {{ memoryPreview ? 'Edit Markdown' : 'Preview' }}
               </button>
             </div>
+            <MarkdownMessage
+              v-if="memoryPreview"
+              :content="memoryDocument || '_No saved memories yet._'"
+            />
+            <textarea
+              v-else
+              aria-label="Memory notebook"
+              :value="memoryDocument"
+              maxlength="32000"
+              spellcheck="false"
+              placeholder="# Memory&#10;&#10;Details you want your assistant to remember…"
+              @input="d.saveMemoryDocument(($event.target as HTMLTextAreaElement).value)"
+            />
+            <p class="setting-caption">
+              One Markdown document, saved automatically on this device. New facts are merged into
+              it; recognized name, location, and work changes replace the older fact.
+              {{ memoryDocument.length.toLocaleString() }} / 32,000 characters.
+            </p>
           </div>
-          <p v-if="!memories.length" class="setting-caption">No saved memories yet.</p>
-          <button class="clear-button" :disabled="!memories.length" @click="d.clearMemories()">
-            <Trash2 :size="14" />Clear all memories
+          <p v-if="d.memoryPath.value" class="setting-caption storage-path">
+            {{ d.memoryPath.value }}
+          </p>
+          <button class="clear-button" :disabled="!memoryDocument" @click="d.clearMemories()">
+            <Trash2 :size="14" />Clear notebook
           </button>
         </template>
         <template v-else-if="category === 'window'">
@@ -587,6 +575,15 @@ onMounted(async () => {
     <footer class="modal-footer">
       <span>Defrag AI · Local workspace</span><span>Your preferences, your pace.</span>
     </footer>
+    <ConfirmDialog
+      v-if="deleteModelId"
+      title="Delete downloaded model?"
+      description="This removes this model’s downloaded weights and stops it if loaded. Your conversations and Library stay saved. You can download the model again."
+      confirm-label="Delete model"
+      danger
+      @cancel="deleteModelId = ''"
+      @confirm="confirmDeleteModel"
+    />
     <ConfirmDialog
       v-if="clearConfirmation"
       title="Clear all conversations?"

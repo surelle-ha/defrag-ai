@@ -29,8 +29,34 @@ onMounted(() => void props.state.rag.refresh())
   </div>
   <p class="setting-caption">
     Documents are split into overlapping passages, embedded on this device, and ranked with cosine
-    similarity. Up to three relevant passages are supplied to a response when Library search is on.
-    No Library documents are sent to a web provider.
+    similarity. Passages contain up to 400 Unicode characters with 60 characters of overlap. No
+    Library documents are sent to a web provider.
+  </p>
+  <div class="retrieval-controls">
+    <label class="field-label"
+      >Reference selection<select
+        v-model="state.rag.retrieval.value.mode"
+        aria-label="Reference selection"
+      >
+        <option value="closest">Closest 3 above threshold</option>
+        <option value="threshold">All above threshold, within context budget</option>
+      </select></label
+    >
+    <label class="field-label"
+      >Minimum cosine similarity<input
+        v-model.number="state.rag.retrieval.value.threshold"
+        aria-label="Minimum cosine similarity"
+        type="number"
+        min="0"
+        max="1"
+        step="0.05"
+    /></label>
+  </div>
+  <p class="setting-caption">
+    Higher thresholds select closer matches; cosine similarity is not a confidence percentage. The
+    best matches enter first, using up to 30% of the model context (maximum 4,096 estimated tokens),
+    with room reserved for your question and reply. More matches can fit with a larger-context
+    model.
   </p>
   <p class="setting-caption">
     The embedding model is optimized for English. Scanned documents need OCR before import. Model

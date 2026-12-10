@@ -169,8 +169,14 @@ export function searchLocal(
     add({
       id: `memory:${m.id}`,
       kind: 'memory',
-      title: m.text,
-      description: m.important ? 'Pinned memory' : 'Saved memory',
+      title: m.id === 'notebook' ? 'Memory notebook' : m.text,
+      description:
+        m.id === 'notebook'
+          ? excerpt(m.text, query)
+          : m.important
+            ? 'Pinned memory'
+            : 'Saved memory',
+      keywords: m.id === 'notebook' ? m.text : undefined,
       target: 'memories',
       focusId: m.id,
     })

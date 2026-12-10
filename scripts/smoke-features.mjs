@@ -199,24 +199,17 @@ try {
     await writeFile(path.join(out, 'document-response.txt'), answer)
     await page.screenshot({ path: path.join(out, 'documents.png') })
   })
-  await check('Persistent memory, recall, editing, pinning, and clearing', async () => {
+  await check('Markdown memory, recall, editing, and clearing', async () => {
     await open('Memories')
-    if (await page.locator('.memory-item').count())
-      await page.getByRole('button', { name: 'Clear all memories', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Memory notebook', exact: true }).fill('')
     await close()
     await newChat()
     await send('Remember that my name is River.')
     await page.reload()
     await open('Memories')
-    const entry = page.locator('.memory-item').first()
-    await expect(entry.locator('textarea')).toHaveValue('my name is River.')
-    await entry.locator('textarea').fill('My name is Sky.')
-    await entry.getByRole('button', { name: 'Save', exact: true }).click()
-    await entry.getByRole('button', { name: /^Pin memory/ }).click()
-    await expect(entry.getByRole('button', { name: /^Pin memory/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    const notebook = page.getByRole('textbox', { name: 'Memory notebook', exact: true })
+    await expect(notebook).toHaveValue(/my name is River\./)
+    await notebook.fill('# Memory\n\nMy name is Sky.')
     await close()
     await newChat()
     const reply = await send('What is my name? Reply briefly.')
@@ -224,14 +217,14 @@ try {
     await writeFile(path.join(out, 'memory-response.txt'), reply)
     await open('Memories')
     await page.screenshot({ path: path.join(out, 'memories.png') })
-    await page.getByRole('button', { name: 'Clear all memories', exact: true }).click()
-    await expect(page.locator('.memory-item')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Clear notebook', exact: true }).click()
+    await expect(page.getByRole('textbox', { name: 'Memory notebook', exact: true })).toHaveValue(
+      '',
+    )
     await close()
     await newChat()
     await send('Say hello briefly.')
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('defrag.memories')))).toEqual(
-      [],
-    )
+    expect(await page.evaluate(() => localStorage.getItem('defrag.memoryMarkdown'))).toBe('')
   })
   await check('Vision-only image upload and real multimodal inference', async () => {
     await select('smolvlm:256m')

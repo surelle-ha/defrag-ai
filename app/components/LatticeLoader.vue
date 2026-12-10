@@ -280,7 +280,7 @@ const rootStyle = computed(
     <span
       v-if="showTimer"
       ref="timerRef"
-      class="opacity-60 font-mono tabular-nums [font-size:calc(var(--ll-font)*0.875)]"
+      class="ll-timer opacity-60 font-mono tabular-nums [font-size:calc(var(--ll-font)*0.875)]"
       aria-hidden="true"
     >
       0.0s

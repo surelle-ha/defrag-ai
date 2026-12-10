@@ -8,17 +8,20 @@ import {
   conversationTitle,
   readConversations,
   storedConversations,
+  estimatedTokens,
+  responseReserve,
+  continuationContext,
 } from '~/utils/chat'
 import { DEFAULT_PREFERENCES, readPreferences, type Preferences } from '~/utils/preferences'
 import { modelLibrary, type DeviceProfile } from '~/utils/models'
 import {
-  MEMORY_LIMIT,
+  MEMORY_DOCUMENT_LIMIT,
+  migrateMemoryMarkdown,
+  mergeMemoryMarkdown,
   MEMORY_TEXT_LIMIT,
-  readMemories,
   rememberRequest,
   type Memory,
   automaticMemories,
-  memoryIdentity,
   memorySource,
   suggestedMemories,
 } from '~/utils/memory'
@@ -68,7 +71,23 @@ export function useDefrag() {
   const compatible = ref<string[]>([])
   const library = computed(() => modelLibrary.filter((m) => compatible.value.includes(m.id)))
   const activeModel = computed(() => library.value.find((m) => m.id === model.value))
-  const memories = ref<Memory[]>([])
+  const memoryDocument = ref('')
+  const memoryPath = ref('')
+  let memoryPersistenceReady = false
+  let memoryWrites: Promise<unknown> = Promise.resolve()
+  const memories = computed<Memory[]>(() =>
+    memoryDocument.value.trim()
+      ? [
+          {
+            id: 'notebook',
+            text: memoryDocument.value,
+            important: false,
+            createdAt: 0,
+            updatedAt: 0,
+          },
+        ]
+      : [],
+  )
   const memoryEnabled = ref(true)
   const memorySaving = ref(false)
   const memoryActivity = ref('')
@@ -88,6 +107,7 @@ export function useDefrag() {
   const pinned = ref(false)
   const remember = ref(false)
   const downloading = ref('')
+  const deletingModel = ref('')
   const downloadStatus = ref('')
   const downloadPercent = ref(0)
   const speed = ref('')
@@ -107,83 +127,44 @@ export function useDefrag() {
       .replace(/https?:\/\/[^\s)]+/g, '[model service]')
       .replace(/hugging\s*face|huggingface/gi, 'model service')
   }
-  function saveMemories(next: Memory[]) {
+  function saveMemoryDocument(text: string) {
+    if (text.length > MEMORY_DOCUMENT_LIMIT) {
+      fail('Keep the memory notebook within 32,000 characters.')
+      return false
+    }
     try {
-      localStorage.setItem('defrag.memories', JSON.stringify(next))
-      memories.value = next
+      localStorage.setItem('defrag.memoryMarkdown', text)
+      memoryDocument.value = text
+      if (native.value && memoryPersistenceReady)
+        memoryWrites = memoryWrites
+          .catch(() => {})
+          .then(() => invoke('write_memory', { markdown: text }))
+          .catch(fail)
       return true
     } catch {
-      fail('Could not save memory on this device.')
+      fail('Could not save the memory notebook on this device.')
       return false
     }
   }
-  function addMemory(text: string, important = false) {
+  function addMemory(text: string) {
     text = text.trim()
     if (!text || text.length > MEMORY_TEXT_LIMIT) {
-      fail('Keep each memory between 1 and 240 characters.')
+      fail('Keep a new remembered fact within 240 characters.')
       return false
     }
-    const identity = memoryIdentity(text)
-    const existing = memories.value.find(
-      (m) =>
-        m.text.toLowerCase() === text.toLowerCase() ||
-        (identity && memoryIdentity(m.text) === identity),
-    )
-    if (existing) {
-      if (
-        existing.text.toLowerCase().replace(/[.!]+$/, '') ===
-        text.toLowerCase().replace(/[.!]+$/, '')
-      )
-        return true
-      if (
-        !saveMemories(
-          memories.value.map((m) =>
-            m.id === existing.id ? { ...m, text, updatedAt: Date.now() } : m,
-          ),
-        )
-      )
-        return false
-      notify('Memory updated', 'Review saved details in Settings → Memories.')
+    try {
+      const next = mergeMemoryMarkdown(memoryDocument.value, text)
+      if (next === memoryDocument.value) return true
+      if (!saveMemoryDocument(next)) return false
+      notify('Memory notebook updated', 'Review it in Settings → Memories.')
       return true
+    } catch (e) {
+      fail(e)
+      return false
     }
-    const next = [...memories.value]
-    if (next.length >= MEMORY_LIMIT) {
-      const oldest = next.filter((m) => !m.important).sort((a, b) => a.createdAt - b.createdAt)[0]
-      if (!oldest) {
-        fail('All 50 memories are pinned. Unpin or delete a memory first.')
-        return false
-      }
-      next.splice(
-        next.findIndex((m) => m.id === oldest.id),
-        1,
-      )
-    }
-    next.push({
-      id: crypto.randomUUID(),
-      text,
-      important,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    })
-    if (!saveMemories(next)) return false
-    notify('Memory saved', 'You can edit or remove it in Settings → Memories.')
-    return true
-  }
-  function updateMemory(id: string, text: string, important: boolean) {
-    text = text.trim()
-    if (!text || text.length > MEMORY_TEXT_LIMIT)
-      return fail('Keep each memory between 1 and 240 characters.')
-    saveMemories(
-      memories.value.map((m) =>
-        m.id === id ? { ...m, text, important, updatedAt: Date.now() } : m,
-      ),
-    )
-  }
-  function deleteMemory(id: string) {
-    saveMemories(memories.value.filter((m) => m.id !== id))
   }
   function clearMemories() {
-    if (saveMemories([])) notify('Saved memories cleared')
+    if (saveMemoryDocument('')) notify('Memory notebook cleared')
   }
   function notify(title: string, description = '', kind: 'success' | 'error' | 'info' = 'success') {
     notifications.value.push({ id: crypto.randomUUID(), title, description, kind })
@@ -282,6 +263,20 @@ export function useDefrag() {
       fail(e)
     } finally {
       connecting.value = false
+    }
+  }
+  async function deleteModel(id: string) {
+    if (busy.value || downloading.value || deletingModel.value) return
+    deletingModel.value = id
+    try {
+      await invoke('delete_model', { model: id })
+      await refresh(true)
+      notify('Model deleted', 'Its downloaded weights were removed. You can download it again.')
+    } catch (e) {
+      fail(e)
+      await refresh(true)
+    } finally {
+      deletingModel.value = ''
     }
   }
   async function send(text: string, attachments: Attachment[] = []) {
@@ -384,7 +379,25 @@ export function useDefrag() {
         if (!status.ready)
           throw new Error('Set up the RAG Engine in Settings before using Library search.')
         if (status.documents.some((doc) => doc.status === 'ready'))
-          sources.push(...(await invoke<Source[]>('rag_search', { query: text.slice(0, 8000) })))
+          sources.push(
+            ...(await invoke<Source[]>('rag_search', {
+              query: text.slice(0, 8000),
+              options: {
+                ...rag.retrieval.value,
+                maxTokens: Math.max(
+                  0,
+                  Math.min(
+                    4096,
+                    Math.floor(contextSize * 0.3),
+                    contextSize -
+                      responseReserve(contextSize) -
+                      256 -
+                      context.reduce((n, m) => n + estimatedTokens(m.content), 0),
+                  ),
+                ),
+              },
+            })),
+          )
         if (!sources.length)
           notify(
             'No Library match',
@@ -470,9 +483,10 @@ export function useDefrag() {
         return
       }
       chatRequest = id
-      const result = await invoke<{
+      let result = await invoke<{
         content: string
         stopped: boolean
+        truncated: boolean
         tokens_per_second?: number
       }>('chat', {
         requestId: id,
@@ -489,6 +503,29 @@ export function useDefrag() {
         speed.value = `${result.tokens_per_second.toFixed(1)} tokens / sec`
       void refresh(true)
       assistant().content = result.content
+      assistant().truncated = result.truncated
+      if (result.truncated && !result.stopped && !stopRequested && !activeModel.value?.images) {
+        thinkingLabel.value = 'Continuing the response…'
+        const prefix = result.content
+        chatRequest = `${id}-continue`
+        const continuationId = chatRequest
+        const continuationChannel = new Channel<Frame>()
+        continuationChannel.onmessage = (frame) => {
+          if (chatRequest !== continuationId) return
+          if (frame.status) thinkingLabel.value = frame.status
+          assistant().content += frame.message?.content || ''
+        }
+        result = await invoke<typeof result>('chat', {
+          requestId: chatRequest,
+          conversationId: conversation.id,
+          assistantMessageId: assistantId,
+          model: model.value,
+          messages: continuationContext(context, prefix, contextSize),
+          onEvent: continuationChannel,
+        })
+        assistant().content = prefix + result.content
+        assistant().truncated = result.truncated
+      }
       assistant().state = result.stopped ? 'stopped' : 'complete'
       const source = memorySource(text)
       if (
@@ -598,6 +635,55 @@ export function useDefrag() {
       .find((m) => m.role === 'user')
     if (user) await editMessage(user.id, user.content, 'Regenerated response')
   }
+  async function continueResponse(messageId: string) {
+    const c = current.value,
+      message = c?.messages.find((m) => m.id === messageId)
+    if (!c || !message || busy.value || activeModel.value?.images) return
+    const prefix = message.content,
+      id = crypto.randomUUID()
+    try {
+      const context = contextMessages(
+        c.messages.slice(0, c.messages.indexOf(message)),
+        preferences.value,
+        memoryEnabled.value ? memories.value : [],
+        activeModel.value?.contextSize || 8192,
+        false,
+        { retrievalContext: sourceContext(message.sources || []) },
+      )
+      const messages = continuationContext(context, prefix, activeModel.value?.contextSize || 8192)
+      busy.value = true
+      stopRequested = false
+      chatRequest = id
+      message.state = 'streaming'
+      thinkingLabel.value = 'Continuing the response…'
+      const channel = new Channel<Frame>()
+      channel.onmessage = (frame) => {
+        if (chatRequest === id) message.content += frame.message?.content || ''
+      }
+      const result = await invoke<{ content: string; stopped: boolean; truncated: boolean }>(
+        'chat',
+        {
+          requestId: id,
+          conversationId: c.id,
+          assistantMessageId: message.id,
+          model: model.value,
+          messages,
+          onEvent: channel,
+        },
+      )
+      message.content = prefix + result.content
+      message.state = result.stopped ? 'stopped' : 'complete'
+      message.truncated = result.truncated
+    } catch (e) {
+      message.state = 'error'
+      fail(e)
+    } finally {
+      chatRequest = ''
+      busy.value = false
+      saveBranch(c)
+      void usage.sync([c])
+    }
+  }
   function switchVersion(index: number) {
     if (current.value && !busy.value) selectBranch(current.value, index)
   }
@@ -685,7 +771,12 @@ export function useDefrag() {
     native.value = isTauri()
     try {
       remember.value = localStorage.getItem('defrag.remember') === 'true'
-      memories.value = readMemories(localStorage.getItem('defrag.memories'))
+      memoryDocument.value = migrateMemoryMarkdown(
+        localStorage.getItem('defrag.memoryMarkdown'),
+        localStorage.getItem('defrag.memories'),
+      )
+      if (localStorage.getItem('defrag.memoryMarkdown') == null)
+        saveMemoryDocument(memoryDocument.value)
       memoryEnabled.value = localStorage.getItem('defrag.memoryEnabled') !== 'false'
       conversationOptions.value = readConversationOptions(
         localStorage.getItem('defrag.conversationOptions'),
@@ -703,6 +794,15 @@ export function useDefrag() {
     void usage.sync(conversations.value)
     if (!currentId.value) newChat()
     if (native.value) {
+      try {
+        const saved = await invoke<{ markdown: string | null; path: string }>('read_memory')
+        memoryPath.value = saved.path
+        if (saved.markdown != null) saveMemoryDocument(saved.markdown)
+        memoryPersistenceReady = true
+        await invoke('write_memory', { markdown: memoryDocument.value })
+      } catch (e) {
+        fail(e)
+      }
       try {
         protection.value = await invoke<Protection>('protection_status')
       } catch (e) {
@@ -768,6 +868,7 @@ export function useDefrag() {
     saveAcceleration,
     editMessage,
     regenerate,
+    continueResponse,
     switchVersion,
     native,
     conversations,
@@ -783,8 +884,9 @@ export function useDefrag() {
     memoryActivity,
     conversationOptions,
     addMemory,
-    updateMemory,
-    deleteMemory,
+    memoryDocument,
+    memoryPath,
+    saveMemoryDocument,
     clearMemories,
     model,
     online,
@@ -815,6 +917,8 @@ export function useDefrag() {
     stop,
     download,
     cancelDownload,
+    deleteModel,
+    deletingModel,
     setProtection,
     togglePin,
     clearHistory,

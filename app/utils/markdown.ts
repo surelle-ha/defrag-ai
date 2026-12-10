@@ -135,6 +135,7 @@ export function renderMarkdown(content: string): string {
     button.className = 'copy-code'
     button.textContent = 'Copy code'
     button.setAttribute('aria-label', 'Copy code')
+    button.title = 'Copy code'
     pre.append(button)
   }
   return template.innerHTML

@@ -511,13 +511,28 @@ pub fn rag_keyword_search(
     crate::keyword_search::lookup(&state.db()?, &query)
 }
 #[tauri::command]
-pub async fn rag_search(state: State<'_, Rag>, query: String) -> Result<Value, String> {
+pub async fn rag_search(
+    state: State<'_, Rag>,
+    query: String,
+    options: Option<RetrievalOptions>,
+) -> Result<Value, String> {
     let _guard = state
         .gate
         .try_lock()
         .map_err(|_| "Library is indexing. Try again after it finishes.")?;
     if query.trim().is_empty() || query.len() > 8000 {
         return Err("Use a Library query up to 8,000 characters.".into());
+    }
+    let options = options.unwrap_or_default();
+    if !["closest", "threshold"].contains(&options.mode.as_str())
+        || !options.threshold.is_finite()
+        || !(0.0..=1.0).contains(&options.threshold)
+        || options.max_tokens > 8192
+    {
+        return Err("Invalid retrieval settings.".into());
+    }
+    if options.max_tokens < 128 {
+        return Ok(json!([]));
     }
     let vector = state
         .embed(&query.chars().take(320).collect::<String>(), true)
@@ -536,25 +551,73 @@ pub async fn rag_search(state: State<'_, Rag>, query: String) -> Result<Value, S
             .zip(bytes.chunks_exact(4))
             .map(|(a, b)| a * f32::from_le_bytes(b.try_into().unwrap()))
             .sum();
-        if score >= 0.5 {
+        if score.is_finite() && score >= options.threshold {
             matches.push((score,json!({"kind":"library","documentId":row.get::<_,String>(0).map_err(|e|e.to_string())?,"title":row.get::<_,String>(1).map_err(|e|e.to_string())?,"page":row.get::<_,i64>(2).map_err(|e|e.to_string())?,"excerpt":row.get::<_,String>(3).map_err(|e|e.to_string())?,"score":score})));
         }
     }
     matches.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let sources: Vec<_> = matches
-        .into_iter()
-        .take(3)
-        .enumerate()
-        .map(|(i, (_, mut value))| {
-            value["id"] = json!(format!("L{}", i + 1));
-            value
-        })
-        .collect();
+    let sources = select_passages(matches, &options);
     Ok(json!(sources))
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetrievalOptions {
+    mode: String,
+    threshold: f32,
+    max_tokens: usize,
+}
+impl Default for RetrievalOptions {
+    fn default() -> Self {
+        Self {
+            mode: "threshold".into(),
+            threshold: 0.5,
+            max_tokens: 2048,
+        }
+    }
+}
+fn select_passages(matches: Vec<(f32, Value)>, options: &RetrievalOptions) -> Vec<Value> {
+    let mut used = 0;
+    let mut result = Vec::new();
+    for (_, mut value) in matches {
+        let cost = (value["excerpt"].as_str().unwrap_or_default().len()
+            + value["title"].as_str().unwrap_or_default().len())
+        .div_ceil(3)
+            + 32;
+        if used + cost > options.max_tokens {
+            continue;
+        }
+        used += cost;
+        value["id"] = json!(format!("L{}", result.len() + 1));
+        result.push(value);
+        if (options.mode == "closest" && result.len() == 3) || result.len() == 128 {
+            break;
+        }
+    }
+    result
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retrieval_modes_respect_budget_and_keep_more_than_three_matches() {
+        let matches: Vec<_> = (0..12)
+            .map(|i| {
+                (
+                    0.9 - i as f32 / 100.0,
+                    json!({"title":"Fixture","excerpt":"A relevant passage."}),
+                )
+            })
+            .collect();
+        let mut options = RetrievalOptions::default();
+        assert_eq!(select_passages(matches.clone(), &options).len(), 12);
+        options.mode = "closest".into();
+        assert_eq!(select_passages(matches.clone(), &options).len(), 3);
+        options.mode = "threshold".into();
+        options.max_tokens = 90;
+        let selected = select_passages(matches, &options);
+        assert!(selected.len() < 3);
+        assert_eq!(selected[0]["id"], "L1");
+    }
     #[test]
     fn passages_overlap_and_preserve_unicode() {
         let text = "Newton’s gravity 日本語 ".repeat(120);

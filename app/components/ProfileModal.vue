@@ -46,7 +46,7 @@ const metrics = computed(() => [
   { label: 'Assistant replies', value: count(stats.value?.assistantReplies), icon: Sparkles },
   { label: 'Tokens generated', value: count(stats.value?.generatedTokens), icon: Coins },
   { label: 'Conversations here', value: count(stored.value), icon: BookOpen },
-  { label: 'Saved memories', value: count(memories.value.length), icon: Brain },
+  { label: 'Memory notebook', value: count(memories.value.length), icon: Brain },
   { label: 'Downloaded models', value: count(models.value.length), icon: Download },
   {
     label: 'Library documents',
@@ -105,179 +105,171 @@ onUnmounted(() => previous?.isConnected && previous.focus())
       </header>
       <div class="profile-content">
         <SpotlightCard
-          class="profile-identity"
+          class="profile-card"
           spotlight-color="#ffffff"
-          :intensity="0.1"
-          :proximity="40"
-          :spotlight-size="280"
-          :grain="0.025"
-          ><div class="profile-avatar">
-            {{ (preferences.userName || 'You').charAt(0).toUpperCase() }}
-          </div>
-          <div>
-            <h3>{{ preferences.userName || 'Your own space' }}</h3>
-            <p>Your assistant is {{ preferences.assistantName || 'Defrag AI' }}.</p>
-            <span
-              >{{ device?.class || 'Local' }} workspace ·
-              {{ preferences.responseStyle }} replies</span
-            >
-          </div>
-          <button class="secondary-button" @click="editIdentity = !editIdentity">
-            Edit profile <ArrowUpRight :size="13" /></button
-        ></SpotlightCard>
-        <form v-if="editIdentity" class="profile-identity-edit" @submit.prevent="saveIdentity">
-          <label class="field-label"
-            >Your name<input
-              v-model="identity.userName"
-              maxlength="60"
-              placeholder="Optional" /></label
-          ><label class="field-label"
-            >Assistant name<input
-              v-model="identity.assistantName"
-              maxlength="60"
-              placeholder="Defrag AI"
-          /></label>
-          <div>
-            <button type="button" class="secondary-button" @click="editIdentity = false">
-              Cancel</button
-            ><button type="submit" class="primary-button">Save profile</button>
-          </div>
-        </form>
-        <div class="profile-dashboard">
-          <div class="profile-usage">
-            <div class="profile-section-heading">
-              <h3>Usage</h3>
-              <button
-                class="icon-button"
-                title="Refresh usage"
-                aria-label="Refresh usage"
-                @click="state.usage.sync(conversations)"
-              >
-                <SlidersHorizontal :size="14" />
-              </button>
+          :intensity="0.08"
+          :spotlight-size="420"
+        >
+          <div class="profile-identity">
+            <div class="profile-avatar">
+              {{ (preferences.userName || 'You').charAt(0).toUpperCase() }}
             </div>
-            <p v-if="error" class="error-message" role="alert">{{ error }}</p>
-            <div class="profile-metrics">
-              <SpotlightCard
-                v-for="metric in metrics"
-                :key="metric.label"
-                class="profile-metric"
-                spotlight-color="#e6e6e6"
-                :intensity="0.1"
-                :spotlight-size="180"
-                :proximity="24"
-                ><component :is="metric.icon" :size="16" :stroke-width="1.4" /><strong>{{
-                  metric.value
-                }}</strong
-                ><span>{{ metric.label }}</span></SpotlightCard
+            <div>
+              <h3>{{ preferences.userName || 'Your own space' }}</h3>
+              <p>Your assistant is {{ preferences.assistantName || 'Defrag AI' }}.</p>
+              <span
+                >{{ device?.class || 'Local' }} workspace ·
+                {{ preferences.responseStyle }} replies</span
               >
             </div>
-            <p class="profile-footnote">
-              Chat and reply counts include available history and are retained when conversations
-              are deleted. Runtime token totals start with this update, including memory and
-              compaction requests.<span v-if="stats?.unreportedRequests">
-                {{ count(stats.unreportedRequests) }} requests did not report a final token
-                count.</span
-              ><span v-if="stats">
-                Tracking since {{ new Date(stats.started).toLocaleDateString() }}.</span
-              >
-            </p>
-          </div>
-          <SpotlightCard
-            class="profile-impact"
-            spotlight-color="#ffffff"
-            :intensity="0.08"
-            :spotlight-size="320"
-            ><div class="impact-heading">
-              <Leaf :size="18" :stroke-width="1.3" />
-              <h3>Impact</h3>
-              <span class="estimate-badge">ESTIMATE</span>
-            </div>
-            <div class="impact-number">
-              <strong>{{ impact ? number(impact.avoidedGrams) : '—' }}<small>g CO₂e</small></strong
-              ><span>estimated avoided vs cloud baseline</span>
-            </div>
-            <p class="impact-explanation">
-              {{
-                impact && impact.avoidedGrams < 0
-                  ? 'The local estimate is higher with these assumptions. A negative value means additional emissions.'
-                  : 'Compare recorded local inference with a cloud request scenario.'
-              }}
-            </p>
-            <div class="impact-comparison">
-              <div>
-                <span>Local estimate</span
-                ><strong>{{ impact ? number(impact.localGrams) : '—' }} g CO₂e</strong
-                ><small>{{ impact ? number(impact.localWh) : '—' }} Wh</small>
-              </div>
-              <span class="impact-vs">vs</span>
-              <div>
-                <span>Cloud baseline</span
-                ><strong>{{ impact ? number(impact.cloudGrams) : '—' }} g CO₂e</strong
-                ><small>{{ impact ? number(impact.cloudWh) : '—' }} Wh</small>
-              </div>
-            </div>
-            <button
-              class="impact-assumptions-button"
-              :aria-expanded="showAssumptions"
-              @click="showAssumptions = !showAssumptions"
-            >
-              <SlidersHorizontal :size="13" /> Assumptions &amp; methodology
+            <button class="secondary-button" @click="editIdentity = !editIdentity">
+              Edit profile <ArrowUpRight :size="13" />
             </button>
-            <div v-if="showAssumptions" class="impact-assumptions">
-              <div class="impact-inputs">
-                <label class="field-label"
-                  >Local device power (W)<input
-                    type="number"
-                    min="0"
-                    max="2000"
-                    :value="assumptions.localWatts"
-                    @change="saveAssumption('localWatts', $event)" /></label
-                ><label class="field-label"
-                  >Local electricity (g CO₂e/kWh)<input
-                    type="number"
-                    min="0"
-                    max="2000"
-                    :value="assumptions.localGrid"
-                    @change="saveAssumption('localGrid', $event)" /></label
-                ><label class="field-label"
-                  >Cloud energy per request (Wh)<input
-                    type="number"
-                    min="0"
-                    max="1000"
-                    step="0.01"
-                    :value="assumptions.cloudWhPerRequest"
-                    @change="saveAssumption('cloudWhPerRequest', $event)" /></label
-                ><label class="field-label"
-                  >Cloud electricity (g CO₂e/kWh)<input
-                    type="number"
-                    min="0"
-                    max="2000"
-                    :value="assumptions.cloudGrid"
-                    @change="saveAssumption('cloudGrid', $event)"
-                /></label>
-              </div>
-              <p>
-                Local Wh = recorded runtime seconds × assumed device watts ÷ 3,600. Cloud Wh =
-                tracked reply requests × energy per request. Each is multiplied by its electricity
-                intensity ÷ 1,000 to obtain grams CO₂e.
-              </p>
-              <p>
-                45 W and 400 g/kWh are editable scenario assumptions, not device or grid
-                measurements. The 0.33 Wh cloud default uses OpenAI’s published median for July
-                2026; query size, models and hardware differ. This comparison excludes unrecorded
-                work, document indexing, downloads, idle time, training and manufacturing.
-              </p>
-              <div class="impact-assumption-actions">
-                <button class="secondary-button" @click="reference">
-                  Cloud baseline source <ArrowUpRight :size="12" /></button
-                ><button class="secondary-button" @click="assumptions = { ...DEFAULT_IMPACT }">
-                  Reset assumptions
+          </div>
+          <form v-if="editIdentity" class="profile-identity-edit" @submit.prevent="saveIdentity">
+            <label class="field-label"
+              >Your name<input
+                v-model="identity.userName"
+                maxlength="60"
+                placeholder="Optional" /></label
+            ><label class="field-label"
+              >Assistant name<input
+                v-model="identity.assistantName"
+                maxlength="60"
+                placeholder="Defrag AI"
+            /></label>
+            <div>
+              <button type="button" class="secondary-button" @click="editIdentity = false">
+                Cancel</button
+              ><button type="submit" class="primary-button">Save profile</button>
+            </div>
+          </form>
+          <div class="profile-dashboard">
+            <div class="profile-usage">
+              <div class="profile-section-heading">
+                <h3>Usage</h3>
+                <button
+                  class="icon-button"
+                  title="Refresh usage"
+                  aria-label="Refresh usage"
+                  @click="state.usage.sync(conversations)"
+                >
+                  <SlidersHorizontal :size="14" />
                 </button>
               </div>
-            </div></SpotlightCard
-          >
-        </div>
+              <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+              <div class="profile-metrics">
+                <div v-for="metric in metrics" :key="metric.label" class="profile-metric">
+                  <component :is="metric.icon" :size="16" :stroke-width="1.4" /><strong>{{
+                    metric.value
+                  }}</strong
+                  ><span>{{ metric.label }}</span>
+                </div>
+              </div>
+              <p class="profile-footnote">
+                Chat and reply counts include available history and are retained when conversations
+                are deleted. Runtime token totals start with this update, including memory and
+                compaction requests.<span v-if="stats?.unreportedRequests">
+                  {{ count(stats.unreportedRequests) }} requests did not report a final token
+                  count.</span
+                ><span v-if="stats">
+                  Tracking since {{ new Date(stats.started).toLocaleDateString() }}.</span
+                >
+              </p>
+            </div>
+            <div class="profile-impact">
+              <div class="impact-heading">
+                <Leaf :size="18" :stroke-width="1.3" />
+                <h3>Impact</h3>
+                <span class="estimate-badge">ESTIMATE</span>
+              </div>
+              <div class="impact-number">
+                <strong
+                  >{{ impact ? number(impact.avoidedGrams) : '—' }}<small>g CO₂e</small></strong
+                ><span>estimated avoided vs cloud baseline</span>
+              </div>
+              <p class="impact-explanation">
+                {{
+                  impact && impact.avoidedGrams < 0
+                    ? 'The local estimate is higher with these assumptions. A negative value means additional emissions.'
+                    : 'Compare recorded local inference with a cloud request scenario.'
+                }}
+              </p>
+              <div class="impact-comparison">
+                <div>
+                  <span>Local estimate</span
+                  ><strong>{{ impact ? number(impact.localGrams) : '—' }} g CO₂e</strong
+                  ><small>{{ impact ? number(impact.localWh) : '—' }} Wh</small>
+                </div>
+                <span class="impact-vs">vs</span>
+                <div>
+                  <span>Cloud baseline</span
+                  ><strong>{{ impact ? number(impact.cloudGrams) : '—' }} g CO₂e</strong
+                  ><small>{{ impact ? number(impact.cloudWh) : '—' }} Wh</small>
+                </div>
+              </div>
+              <button
+                class="impact-assumptions-button"
+                :aria-expanded="showAssumptions"
+                @click="showAssumptions = !showAssumptions"
+              >
+                <SlidersHorizontal :size="13" /> Assumptions &amp; methodology
+              </button>
+              <div v-if="showAssumptions" class="impact-assumptions">
+                <div class="impact-inputs">
+                  <label class="field-label"
+                    >Local device power (W)<input
+                      type="number"
+                      min="0"
+                      max="2000"
+                      :value="assumptions.localWatts"
+                      @change="saveAssumption('localWatts', $event)" /></label
+                  ><label class="field-label"
+                    >Local electricity (g CO₂e/kWh)<input
+                      type="number"
+                      min="0"
+                      max="2000"
+                      :value="assumptions.localGrid"
+                      @change="saveAssumption('localGrid', $event)" /></label
+                  ><label class="field-label"
+                    >Cloud energy per request (Wh)<input
+                      type="number"
+                      min="0"
+                      max="1000"
+                      step="0.01"
+                      :value="assumptions.cloudWhPerRequest"
+                      @change="saveAssumption('cloudWhPerRequest', $event)" /></label
+                  ><label class="field-label"
+                    >Cloud electricity (g CO₂e/kWh)<input
+                      type="number"
+                      min="0"
+                      max="2000"
+                      :value="assumptions.cloudGrid"
+                      @change="saveAssumption('cloudGrid', $event)"
+                  /></label>
+                </div>
+                <p>
+                  Local Wh = recorded runtime seconds × assumed device watts ÷ 3,600. Cloud Wh =
+                  tracked reply requests × energy per request. Each is multiplied by its electricity
+                  intensity ÷ 1,000 to obtain grams CO₂e.
+                </p>
+                <p>
+                  45 W and 400 g/kWh are editable scenario assumptions, not device or grid
+                  measurements. The 0.33 Wh cloud default uses OpenAI’s published median for July
+                  2026; query size, models and hardware differ. This comparison excludes unrecorded
+                  work, document indexing, downloads, idle time, training and manufacturing.
+                </p>
+                <div class="impact-assumption-actions">
+                  <button class="secondary-button" @click="reference">
+                    Cloud baseline source <ArrowUpRight :size="12" /></button
+                  ><button class="secondary-button" @click="assumptions = { ...DEFAULT_IMPACT }">
+                    Reset assumptions
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </SpotlightCard>
       </div>
     </section>
   </div>

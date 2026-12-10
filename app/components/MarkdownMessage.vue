@@ -9,8 +9,14 @@ async function copyCode(event: MouseEvent) {
       target.parentElement?.querySelector('code')?.textContent || '',
     )
     target.textContent = 'Copied'
+    target.dataset.state = 'copied'
+    target.setAttribute('aria-label', 'Code copied')
     setTimeout(() => {
-      if (target.isConnected) target.textContent = 'Copy code'
+      if (target.isConnected) {
+        target.textContent = 'Copy code'
+        delete target.dataset.state
+        target.setAttribute('aria-label', 'Copy code')
+      }
     }, 1500)
   } catch {
     target.textContent = 'Copy failed'

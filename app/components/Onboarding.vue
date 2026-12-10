@@ -112,7 +112,11 @@ onMounted(focusPanel)
           )
         "
       >
-        <Step title="Your space">
+        <Step title="Names">
+          <h3>Make this space yours.</h3>
+          <p class="onboarding-hint">
+            Choose what to call your assistant and how it should address you.
+          </p>
           <div class="identity-fields">
             <label class="field-label"
               >Assistant name<input
@@ -127,6 +131,8 @@ onMounted(focusPanel)
                 maxlength="60"
             /></label>
           </div>
+        </Step>
+        <Step title="Your space">
           <h3>What brings you here?</h3>
           <p class="onboarding-hint">We’ll use this to guide the assistant’s replies.</p>
           <div class="onboarding-choices" role="group" aria-label="Main use">

@@ -16,7 +16,7 @@ export function sourceContext(sources: Source[]) {
     sources
       .map(
         (s) =>
-          `[${s.id}] ${JSON.stringify(s.title)}${s.page ? ` page ${s.page}` : ''}\n${s.excerpt.slice(0, 700)}`,
+          `[${s.id}] ${JSON.stringify(s.title)}${s.page ? ` page ${s.page}` : ''}\n${s.excerpt}`,
       )
       .join('\n\n')
   )

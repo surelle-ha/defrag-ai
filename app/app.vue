@@ -716,14 +716,16 @@ watch(currentId, async () => {
                 {{ preferences.assistantName || 'Defrag AI' }}
               </div>
               <div v-if="editing === message.id" class="message-edit">
-                <label :for="'edit-' + message.id">Edit your message</label
-                ><textarea
-                  :id="'edit-' + message.id"
-                  v-model="editDraft"
-                  rows="4"
-                  maxlength="100000"
-                  @keydown.esc.stop="editing = ''"
-                />
+                <label class="sr-only" :for="'edit-' + message.id">Edit your message</label>
+                <div class="user-bubble">
+                  <textarea
+                    :id="'edit-' + message.id"
+                    v-model="editDraft"
+                    rows="4"
+                    maxlength="100000"
+                    @keydown.esc.stop="editing = ''"
+                  />
+                </div>
                 <div>
                   <button class="secondary-button" @click="editing = ''">Cancel</button
                   ><button
@@ -736,7 +738,7 @@ watch(currentId, async () => {
                 </div>
                 <small>The current conversation is kept as a previous version.</small>
               </div>
-              <div v-else-if="message.role === 'user'" class="user-text">
+              <div v-else-if="message.role === 'user'" class="user-text user-bubble">
                 {{ message.content }}
                 <div v-if="message.attachments?.length" class="message-attachments">
                   <div v-for="attachment in message.attachments" :key="attachment.id">
@@ -820,6 +822,18 @@ watch(currentId, async () => {
                   @click="d.regenerate(message.id)"
                 >
                   <RotateCcw :size="13" /></button
+                ><button
+                  v-if="
+                    message.truncated &&
+                    current.messages.at(-1)?.id === message.id &&
+                    !activeModel?.images
+                  "
+                  class="secondary-button"
+                  aria-label="Continue response"
+                  :disabled="busy"
+                  @click="d.continueResponse(message.id)"
+                >
+                  Continue</button
                 ><span v-if="message.state === 'stopped'">Stopped</span
                 ><span v-if="message.state === 'error'">Interrupted · see error below</span>
               </div>

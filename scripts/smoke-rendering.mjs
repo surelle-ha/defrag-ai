@@ -112,8 +112,7 @@ Inline math: $E=mc^2$.
     ).toHaveAttribute('aria-checked', 'true')
     const enabled = page.getByRole('switch', { name: 'Use saved memories', exact: true })
     if ((await enabled.getAttribute('aria-checked')) === 'false') await enabled.click()
-    if (await page.locator('.memory-item').count())
-      await page.getByRole('button', { name: 'Clear all memories', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Memory notebook', exact: true }).fill('')
     await close()
     await page.getByRole('button', { name: /^New conversation/ }).click()
     await send(
@@ -121,7 +120,7 @@ Inline math: $E=mc^2$.
     )
     await open('Memories')
     const text = await page
-      .locator('.memory-item textarea')
+      .locator('[aria-label="Memory notebook"]')
       .evaluateAll((nodes) => nodes.map((node) => node.value))
     expect(text.join(' ').toLowerCase()).toContain('radio')
     await writeFile(path.join(out, 'captured-memories.json'), JSON.stringify(text, null, 2))

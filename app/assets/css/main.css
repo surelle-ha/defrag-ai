@@ -3290,3 +3290,182 @@ progress {
     transition: none;
   }
 }
+
+/* Chat controls stay outside their content surfaces. */
+.message.user .message-body {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.user-bubble {
+  padding: 12px 17px;
+  background: #2b2b2b;
+  border: 0;
+  border-radius: 14px 14px 3px 14px;
+}
+.message-edit {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.message-edit textarea {
+  padding: 0;
+  background: transparent;
+  line-height: 1.7;
+  min-height: 80px;
+}
+.message-edit > div:not(.user-bubble) {
+  margin-top: 8px;
+}
+.user-message-tools {
+  margin-top: 5px;
+  padding-right: 4px;
+}
+.history-row {
+  align-items: center;
+}
+.history-row .delete-chat {
+  flex: 0 0 25px;
+  height: 28px;
+  margin-right: 4px;
+  align-self: center;
+}
+.ll-root {
+  align-items: center;
+}
+.ll-root > .relative {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+.ll-root .ll-text[data-active] {
+  line-height: 1;
+  vertical-align: middle;
+}
+.ll-root .ll-timer {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  font-size: var(--ll-font);
+}
+.text-type--stream .text-type__cursor {
+  line-height: 1;
+}
+.text-type--stream .text-type__caret {
+  position: absolute;
+  height: 0;
+  overflow: hidden;
+}
+.markdown pre {
+  padding-top: 15px;
+}
+.copy-code {
+  opacity: 0;
+  border: 0;
+  padding: 4px 6px;
+  top: 7px;
+  right: 7px;
+  background: #222e;
+  color: #aaa;
+  transition: opacity 0.15s;
+  font-size: 9px;
+  box-shadow: 0 1px 6px #0004;
+}
+.markdown pre:hover .copy-code,
+.markdown pre:focus-within .copy-code {
+  opacity: 1;
+}
+.copy-code:hover {
+  background: #333e;
+}
+@media (hover: none) {
+  .copy-code {
+    opacity: 1;
+  }
+}
+.profile-modal .profile-card {
+  padding: 20px;
+  border: 1px solid #333;
+  background: #191919;
+}
+.profile-modal .profile-identity {
+  padding: 0 0 18px;
+  background: transparent;
+  border-bottom: 1px solid #303030;
+  border-radius: 0;
+}
+.profile-modal .profile-metric {
+  background: transparent;
+  padding: 10px 0;
+  border-radius: 0;
+  border-bottom: 1px solid #2d2d2d;
+}
+.profile-modal .profile-impact {
+  padding: 0 0 0 18px;
+  background: transparent;
+  border-left: 1px solid #303030;
+  border-radius: 0;
+}
+@media (max-width: 800px) {
+  .profile-modal .profile-card {
+    padding: 16px;
+  }
+  .profile-modal .profile-impact {
+    padding: 18px 0 0;
+    border-left: 0;
+    border-top: 1px solid #303030;
+  }
+}
+.memory-notebook textarea {
+  display: block;
+  width: 100%;
+  min-height: 280px;
+  resize: vertical;
+  padding: 15px;
+  background: #151515;
+  color: #ccc;
+  border: 1px solid #333;
+  border-radius: 8px;
+  font:
+    12px/1.8 'Cascadia Code',
+    Consolas,
+    monospace;
+}
+.retrieval-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 18px 0;
+}
+.model-row .model-delete {
+  flex-shrink: 0;
+  margin-left: 8px;
+  color: #888;
+}
+
+.copy-code {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  font-size: 0;
+  padding: 0;
+}
+.copy-code::before {
+  content: '';
+  width: 8px;
+  height: 10px;
+  border: 1px solid currentColor;
+  border-radius: 1px;
+  box-shadow:
+    -3px -3px 0 -1px #222,
+    -3px -3px 0 0 currentColor;
+}
+.copy-code[data-state='copied']::before {
+  content: '✓';
+  font-size: 12px;
+  width: auto;
+  height: auto;
+  border: 0;
+  box-shadow: none;
+}

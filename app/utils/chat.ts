@@ -13,6 +13,7 @@ export type Message = {
   thoughtSeconds?: number
   attachments?: Attachment[]
   sources?: Source[]
+  truncated?: boolean
   loader?: 'lattice' | 'thought'
 }
 export type Conversation = {
@@ -34,6 +35,48 @@ export function estimatedTokens(content: ContextMessage['content']): number {
   if (typeof content === 'string')
     return Math.ceil(new TextEncoder().encode(content).length / 3) + 8
   return content.reduce((n, p) => n + (p.type === 'image_url' ? 1024 : estimatedTokens(p.text)), 8)
+}
+export function responseReserve(contextSize: number) {
+  return Math.min(8192, Math.max(1024, Math.floor(contextSize / 2)))
+}
+export function continuationContext(
+  context: ContextMessage[],
+  answer: string,
+  contextSize: number,
+): ContextMessage[] {
+  const trim = (text: string, bytes: number, tail = false) => {
+    const chars = Array.from(text)
+    let used = 0,
+      kept = ''
+    for (const char of tail ? chars.reverse() : chars) {
+      const size = new TextEncoder().encode(char).length
+      if (used + size > bytes) break
+      used += size
+      kept = tail ? char + kept : kept + char
+    }
+    return kept
+  }
+  const budget = contextSize - responseReserve(contextSize) - 160
+  const system = context.find((m) => m.role === 'system')
+  const user = [...context].reverse().find((m) => m.role === 'user')
+  if (!system || !user || typeof user.content !== 'string')
+    throw new Error('Start a new message to continue this response.')
+  const systemText = trim(String(system.content), Math.floor(budget * 0.6) * 3)
+  const userText = trim(user.content, Math.min(1200, Math.floor(budget * 0.15) * 3))
+  const remaining = Math.max(
+    80,
+    budget - estimatedTokens(systemText) - estimatedTokens(userText) - 80,
+  )
+  return [
+    { role: 'system', content: systemText },
+    { role: 'user', content: userText },
+    { role: 'assistant', content: trim(answer, remaining * 3, true) },
+    {
+      role: 'user',
+      content:
+        'Continue exactly from the end of your previous answer. Do not repeat its text or add an introduction. Preserve unfinished code fences and finish the answer.',
+    },
+  ]
 }
 
 export function contextMessages(
@@ -105,7 +148,7 @@ export function contextMessages(
     if (message.role === 'user') turns.push([entry])
     else turns.at(-1)?.push(entry)
   }
-  const budget = contextSize - 1024 - 128 - estimatedTokens(system.content)
+  const budget = contextSize - responseReserve(contextSize) - 128 - estimatedTokens(system.content)
   let used = 0
   const selected: ContextMessage[] = []
   let imageCount = 0

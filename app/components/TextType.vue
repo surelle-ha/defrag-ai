@@ -270,16 +270,21 @@ const placeCursor = (instant: boolean) => {
           : NodeFilter.FILTER_ACCEPT,
     })
     let tail: Node | null = null
-    while (walker.nextNode()) if (walker.currentNode.textContent?.length) tail = walker.currentNode
+    while (walker.nextNode()) if (walker.currentNode.textContent?.trim()) tail = walker.currentNode
     if (tail) {
       const range = document.createRange()
-      range.setStart(tail, tail.textContent?.length || 0)
-      range.collapse(true)
-      const box = range.getBoundingClientRect(),
+      const end = (tail.textContent || '').trimEnd().length
+      const last = tail.textContent?.charCodeAt(end - 1) || 0
+      range.setStart(tail, Math.max(0, end - (last >= 0xdc00 && last <= 0xdfff ? 2 : 1)))
+      range.setEnd(tail, end)
+      const box = Array.from(range.getClientRects())
+          .filter((r) => r.height > 0)
+          .at(-1),
         root = containerRef.value.getBoundingClientRect()
-      if (box.height > 0) {
-        x = Math.max(0, Math.min(root.width - 2, box.left - root.left))
+      if (box) {
+        x = Math.max(0, Math.min(root.width - 2, box.right - root.left))
         y = box.top - root.top
+        cursor.style.fontSize = getComputedStyle(tail.parentElement!).fontSize
       }
     }
   }
@@ -305,6 +310,26 @@ const placeCursor = (instant: boolean) => {
 
 onMounted(() => placeCursor(false))
 onUpdated(() => placeCursor(false))
+
+let cursorFrame = 0
+let renderedObserver: MutationObserver | undefined
+const scheduleCursor = () => {
+  cancelAnimationFrame(cursorFrame)
+  cursorFrame = requestAnimationFrame(() => placeCursor(true))
+}
+onMounted(() => {
+  const rendered = containerRef.value?.querySelector('.text-type__rendered')
+  if (rendered) {
+    renderedObserver = new MutationObserver(scheduleCursor)
+    renderedObserver.observe(rendered, { childList: true, characterData: true, subtree: true })
+    containerRef.value?.addEventListener('scroll', scheduleCursor, true)
+  }
+})
+onBeforeUnmount(() => {
+  renderedObserver?.disconnect()
+  cancelAnimationFrame(cursorFrame)
+  containerRef.value?.removeEventListener('scroll', scheduleCursor, true)
+})
 
 watch(
   containerRef,

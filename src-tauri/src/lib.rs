@@ -2,6 +2,7 @@ mod acceleration;
 mod ai;
 mod device;
 mod keyword_search;
+mod memory;
 mod rag;
 #[cfg(windows)]
 mod taskbar;
@@ -112,6 +113,7 @@ pub fn run() {
             app.manage(rag::Rag::new(app.handle())?);
             app.manage(web::WebSearch::new(app.handle())?);
             app.manage(usage::Usage::new(app.handle())?);
+            app.manage(memory::Notebook::new(app.handle())?);
             let window = app
                 .get_webview_window("main")
                 .ok_or("Main window missing")?;
@@ -173,6 +175,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             quit_app,
             usage::usage_status,
+            memory::read_memory,
+            memory::write_memory,
             usage::sync_usage,
             rag::rag_status,
             rag::rag_setup,
@@ -193,6 +197,7 @@ pub fn run() {
             ai::start_engine,
             ai::chat,
             ai::pull_model,
+            ai::delete_model,
             ai::cancel_request
         ])
         .build(tauri::generate_context!())
