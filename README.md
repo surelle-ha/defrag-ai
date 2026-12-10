@@ -6,6 +6,8 @@ The interface uses a neutral black/charcoal palette with white accents. Anime.js
 
 ![Defrag AI desktop app](docs/preview.png)
 
+The app's identity is an original charcoal portrait with a close historical-painting crop, soft brush texture, and strong chiaroscuro. The same artwork appears in the Windows icon, tray, browser favicon, sidebar, welcome screen, and assistant avatar. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
+
 ## Windows setup
 
 Target: Windows 11 x64 or Windows 10 x64 version 2004+ for capture exclusion. A modern x64 CPU and 8 GB RAM are a practical starting point for the included small model; 16 GB is preferable for larger models. The CPU build does not require a discrete GPU. Allow roughly 3 GB free for dependencies/build output, plus models (0.27–2.50 GB each, 6.11 GB for all seven); Rust release builds can need several additional GB.

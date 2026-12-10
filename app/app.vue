@@ -278,7 +278,7 @@ watch(currentId, async () => {
   <div class="workspace" :class="{ 'sidebar-collapsed': !sidebar }">
     <aside v-show="sidebar" class="sidebar">
       <div class="brand" data-tauri-drag-region>
-        <div class="brand-mark" aria-hidden="true"><span /><span /><span /><span /></div>
+        <div class="brand-mark" aria-hidden="true"><BrandIcon /></div>
         <span>defrag<span class="brand-ai">ai</span></span
         ><span class="version">BETA</span>
       </div>
@@ -387,7 +387,7 @@ watch(currentId, async () => {
             <div class="welcome-symbol" aria-hidden="true">
               <div class="orbit orbit-one" />
               <div class="orbit orbit-two" />
-              <div class="orb"><Sparkles :size="34" :stroke-width="1.2" /></div>
+              <div class="orb"><BrandIcon /></div>
               <span class="star star-one">✦</span><span class="star star-two">✧</span>
             </div>
             <h1>Clear your mind.<br /><em>Find your next thought.</em></h1>
@@ -432,7 +432,7 @@ watch(currentId, async () => {
             :class="message.role"
           >
             <div v-if="message.role === 'assistant'" class="assistant-avatar">
-              <Sparkles :size="17" />
+              <BrandIcon />
             </div>
             <div class="message-body">
               <div v-if="message.role === 'assistant'" class="message-author">

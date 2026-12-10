@@ -475,6 +475,7 @@ onMounted(() =>
         </template>
         <template v-else-if="category === 'about'">
           <div class="about-brand">
+            <div class="about-portrait"><BrandIcon /></div>
             <strong>Defrag AI</strong><span>Version {{ appVersion }}</span>
             <p>A local space for conversations, documents, and images.</p>
           </div>

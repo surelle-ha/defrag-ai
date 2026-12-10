@@ -14,6 +14,7 @@ export default defineNuxtConfig({
   app: {
     head: {
       title: 'Defrag AI',
+      link: [{ rel: 'icon', type: 'image/png', href: '/icon.png' }],
       meta: [
         { name: 'description', content: 'A little space to think. Your local desktop assistant.' },
       ],
