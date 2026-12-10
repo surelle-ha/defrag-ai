@@ -8,6 +8,24 @@ function Get-Sha256([string]$Path) {
     try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
     finally { $algorithm.Dispose(); $stream.Dispose() }
 }
+function Expand-RuntimeArchive([string]$ArchivePath, [string]$Destination) {
+    # Avoid loading a PowerShell 7 Archive module into Windows PowerShell 5.1.
+    [void][Reflection.Assembly]::Load('System.IO.Compression.FileSystem')
+    $root = [IO.Path]::GetFullPath($Destination)
+    $prefix = $root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $zip = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        foreach ($entry in $zip.Entries) {
+            $targetPath = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $entry.FullName))
+            if (!$targetPath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid runtime archive path.' }
+            if (!$entry.Name) { [IO.Directory]::CreateDirectory($targetPath) | Out-Null }
+            else {
+                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($targetPath)) | Out-Null
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $targetPath, $true)
+            }
+        }
+    } finally { $zip.Dispose() }
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $runtimeDir = Join-Path $projectRoot 'src-tauri\runtime'
 $cacheDir = Join-Path $projectRoot 'work\downloads'
@@ -27,11 +45,12 @@ if (!(Test-Path (Join-Path $runtimeDir 'llama-server.exe'))) {
         Remove-Item -LiteralPath $archive
         throw 'Runtime checksum mismatch. Re-run pnpm ai:setup to download again.'
     }
-    Expand-Archive -LiteralPath $archive -DestinationPath $runtimeDir -Force
+    Expand-RuntimeArchive $archive $runtimeDir
     if (!(Test-Path (Join-Path $runtimeDir 'llama-server.exe'))) { throw 'Runtime archive layout changed.' }
 }
 if (!(Test-Path (Join-Path $runtimeDir 'LICENSE-llama.cpp'))) {
-    Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/ggml-org/llama.cpp/$runtimeTag/LICENSE" -OutFile (Join-Path $runtimeDir 'LICENSE-llama.cpp')
+    & curl.exe --fail --location --retry 3 --silent --show-error --output (Join-Path $runtimeDir 'LICENSE-llama.cpp') "https://raw.githubusercontent.com/ggml-org/llama.cpp/$runtimeTag/LICENSE"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not download the runtime license. Retry setup.' }
 }
 & (Join-Path $runtimeDir 'llama-server.exe') --version
 if ($LASTEXITCODE -ne 0) { throw 'llama.cpp could not start. Install Microsoft Visual C++ 2015-2022 Redistributable x64.' }
