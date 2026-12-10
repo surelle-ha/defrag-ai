@@ -1,4 +1,28 @@
-# Defrag AI 0.2.0 verification — 10 December 2026
+# Defrag AI 0.3.0 verification
+
+Built and installed the Windows NSIS package and relaunched the normal user profile. Native tests used separate WebView profiles; test document cleanup targeted only the fixture IDs. Existing Library documents were retained. Test profiles and raw retrieval results stay in gitignored `work/`.
+
+- Frontend: **27 unit tests passed**, Nuxt typecheck and production generation passed.
+- Rust: **7 unit tests passed**, including pinned asset validation, fragmented Unicode inference streams, dense Unicode passage boundaries, and reference URL restrictions.
+- Formatting, Rust formatting, and Git whitespace checks passed.
+- **8 native integration checks passed** for model options, verified embedding setup, copied documents and vector retrieval, grounded answers and reference cards, edited conversation versions after reload, CPU/Vulkan inference, opt-in live Wikipedia search, confirmations, reindexing, and vector deletion.
+- Installed package additionally ingested PDF and DOCX fixtures, retained PDF page provenance, indexed dense Japanese text within the embedding model’s input budget, and exercised code-copy controls with the original code text.
+- Installed **Bonsai 2 4B Q2_0** passed SHA-256 verification and generated a correct local first-law explanation, measured at about **8.5 tokens/sec**. Other new entries have verified publisher metadata, immutable download pins, and supported GGUF architecture headers; their full weights were not all downloaded or exhaustively tested.
+- Windows large taskbar icon and owned shortcuts point at the new Newton portrait. The application ID is preserved. Capture affinity was **0x11** on the visible window.
+- Native close requests while minimized and hidden opened the confirmation. Close to tray hid the actual Tauri window; Cancel restored the session; full Quit exited the test process and its owned inference processes. Tests identify the main window by its Tauri class and process ID because Windows keeps visible helper windows after the main window hides.
+
+Hardware: Intel Core i5-13420H, 16 GB RAM, Intel UHD Graphics detected through Vulkan. Indicative single-prompt measurements, not a controlled benchmark:
+
+| Model      | CPU, 6 threads  | Vulkan, 16 layers / 6 CPU threads |
+| ---------- | --------------- | --------------------------------- |
+| Qwen3 0.6B | 40.1 tokens/sec | 28.9 tokens/sec                   |
+| Qwen3 1.7B | 16.6 tokens/sec | 13.1 tokens/sec                   |
+
+CPU was retained on this machine. Vulkan remains selectable. Rates vary with prompt, model, load, driver, and layer count; no clock or voltage settings were changed. Brave provider code is implemented but a paid/key-backed request was not made without a user API key. Wikipedia search was tested live. BGE small English is optimized for English retrieval; successful Unicode ingestion does not imply multilingual search quality.
+
+## Earlier release verification
+
+### Defrag AI 0.2.0 — 10 December 2026
 
 The previous updates were pushed to `main` as `9c7246d` before work on this release began.
 

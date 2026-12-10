@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Defrag AI",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "identifier": "com.defragai.desktop",
   "build": {
-    "beforeDevCommand": "pnpm ai:runtime && pnpm dev",
+    "beforeDevCommand": "pnpm ai:runtime && pnpm ai:gpu && pnpm dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "pnpm ai:runtime && pnpm generate",
+    "beforeBuildCommand": "pnpm ai:runtime && pnpm ai:gpu && pnpm generate",
     "frontendDist": "../.output/public"
   },
   "app": {
@@ -33,6 +33,7 @@
   "bundle": {
     "resources": {
       "runtime/": "runtime/",
+      "runtime-vulkan/": "runtime-vulkan/",
       "icons/icon.ico": "taskbar/defrag-portrait.ico"
     },
     "active": true,

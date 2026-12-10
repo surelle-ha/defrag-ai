@@ -1,16 +1,16 @@
 # Defrag AI
 
-A quiet local desktop assistant built with **Nuxt 4, Vue, Tauri 2, Rust, pnpm, Tailwind CSS 4, and Lucide**. Downloads GGUF models directly from **Hugging Face** and runs them with a bundled **llama.cpp** Windows CPU runtime. No Ollama, Python, CUDA, HF account, or hosted inference service is required.
+A quiet local desktop assistant built with **Nuxt 4, Vue, Tauri 2, Rust, pnpm, Tailwind CSS 4, and Lucide**. Downloads GGUF models directly from **Hugging Face** and runs them with bundled **llama.cpp** Windows CPU and Vulkan runtimes. No Ollama, Python, CUDA, HF account, or hosted inference service is required.
 
 The interface uses a neutral black/charcoal palette with white accents. Anime.js animates the welcome screen, new messages, and Settings. Vue Bits ThoughtLine shows local response preparation, SwipeToast handles notifications, and Stepper guides first-open customization. The system’s reduced-motion preference is respected.
 
 ![Defrag AI desktop app](docs/preview.png)
 
-The app's identity is an original charcoal portrait with a close historical-painting crop, soft brush texture, and strong chiaroscuro. The same artwork appears in the Windows icon, tray, browser favicon, sidebar, welcome screen, and assistant avatar. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
+The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, sidebar, and welcome screen. AI responses use a generic sparkles icon. The sidebar portrait is 35 pixels with a soft edge mask. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
 
 ## Windows setup
 
-Target: Windows 11 x64 or Windows 10 x64 version 2004+ for capture exclusion. A modern x64 CPU and 8 GB RAM are a practical starting point for the included small model; 16 GB is preferable for larger models. The CPU build does not require a discrete GPU. Allow roughly 3 GB free for dependencies/build output, plus models (0.27–2.50 GB each, 6.11 GB for all seven); Rust release builds can need several additional GB.
+Target: Windows 11 x64 or Windows 10 x64 version 2004+ for capture exclusion. A modern x64 CPU and 8 GB RAM are a practical starting point for the included small model; 16 GB is preferable for larger models. CPU inference requires no discrete GPU. The installer includes CPU and Vulkan runtimes; GPU acceleration requires a compatible graphics driver. Allow several GB for build dependencies plus individually downloaded model weights (0.27–3.16 GB each).
 
 Build prerequisites:
 
@@ -36,7 +36,7 @@ For the more capable 1.7B model (~1.28 GB), use the app’s Settings → model d
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-ai.ps1 -Model qwen3:1.7b
 ```
 
-The library contains six text models and one small vision model. Use Settings to download and switch between them:
+The model catalog contains fourteen text models and one small vision model. Use Settings to download and switch between them:
 
 | Model ID             | Download | Use                                         |
 | -------------------- | -------- | ------------------------------------------- |
@@ -47,17 +47,17 @@ The library contains six text models and one small vision model. Use Settings to
 | `qwen2.5-coder:0.5b` | 398 MB   | Lightweight programming help                |
 | `qwen3:4b`           | 2.50 GB  | More capable answers; slower on CPU         |
 
-The setup script accepts any ID above with `-Model`. Model source repositories, immutable revisions, filenames, sizes, SHA-256 hashes, and UI descriptions share one catalog in `models.json`. These are Bartowski GGUF quantizations. Downloads are public and ungated; each model retains its upstream license (see `THIRD_PARTY.md`). Inference starts automatically on the first message, so that message can take a little longer. Only one model is loaded at a time.
+The setup script accepts any ID above with `-Model`. Model source repositories, immutable revisions, filenames, sizes, SHA-256 hashes, and UI descriptions share one catalog in `models.json`. The original entries use Bartowski GGUF quantizations; additional entries use the publishers listed in the catalog. Downloads are public and ungated; each model retains its upstream license (see `THIRD_PARTY.md`). Inference starts automatically on the first message, so that message can take a little longer. Only one model is loaded at a time.
 
 ## First-open customization
 
-The three-step welcome asks what you mainly use the assistant for, how much detail you prefer, which model to use, and whether to remember conversations. Usage and answer-style choices become system instructions for subsequent requests. Choosing an uninstalled model can start its download on completion; progress and cancellation remain in Settings. Preferences are saved locally, separately from chat history, only when you complete setup. Settings → Customize reopens the same questions.
+The three-step welcome asks for an assistant alias (default Defrag AI), your optional name, what you mainly use the assistant for, how much detail you prefer, which model to use, and whether to remember conversations. Usage and answer-style choices become system instructions for subsequent requests. Choosing an uninstalled model can start its download on completion; progress and cancellation remain in Settings. Preferences are saved locally, separately from chat history, only when you complete setup. Settings → Customize reopens the same questions.
 
 ThoughtLine measures preparation until the first answer text arrives, then settles above the response. Its status describes model loading and response preparation, rather than exposing internal reasoning. Notifications queue one at a time and support swipe dismissal, a close button, and automatic dismissal that pauses on hover or keyboard focus. Errors also remain visible near the composer or in Settings.
 
 ## Device compatibility and capabilities
 
-Settings uses the supplied Vue Bits BranchedMenu to separate Models & device, Preferences, Memories, Window & capture, and Conversations. The compact titlebar remains above modal backdrops, including onboarding.
+Settings uses the supplied Vue Bits BranchedMenu to separate Models & device, Performance, RAG Engine, Web search, Preferences, Memories, Window & capture, and Conversations. The compact titlebar remains above modal backdrops, including onboarding.
 
 The native backend detects the CPU, logical thread count, total/available memory, free disk space on the model drive, Windows x64 support, and AVX2. Profiles are Lightweight, Balanced, High capacity, or Unsupported. A model is visible only when the host meets its catalog RAM requirement and has enough space for its missing files plus a 128 MB reserve. Before loading, the app also checks available RAM against the model's working-memory estimate. These are conservative eligibility rules, not performance guarantees; other applications can change resource availability.
 
@@ -103,13 +103,13 @@ The native window starts hidden, applies Tauri’s Windows content protection (`
 - **Ctrl + ,:** settings.
 - **Enter:** send; **Shift + Enter:** newline.
 - **Pin:** always on top.
-- The close button hides to the tray. Use the tray menu to quit; quitting also terminates the inference server started by the app.
+- The close button asks whether to close to the tray or quit. Tray Quit and Alt+F4 use the same dialog. Quitting terminates the inference and embedding servers owned by the app.
 
 Shortcut registration errors appear in Settings, with the tray menu available as a fallback. A second application launch restores the existing window.
 
 ## Data and network behavior
 
-Chat uses an app-managed llama.cpp process bound to a random **127.0.0.1** port, protected with a per-process API key and launched with `--offline`. No prompt is sent to Hugging Face. Only model downloads contact Hugging Face/CDN hosts; runtime setup contacts official GitHub releases. The app neither reads the screen nor accesses microphones or other applications. Its executable and local inference process remain visible to the OS.
+Chat uses an app-managed llama.cpp process bound to a random **127.0.0.1** port, protected with a per-process API key and launched with `--offline`. No prompt is sent to Hugging Face. Model and embedding downloads contact Hugging Face/CDN hosts; runtime setup contacts official GitHub releases. Optional web search sends the latest question’s text to the configured search provider only when its composer toggle is on. The app neither reads the screen nor accesses microphones or other applications. Its executable and local inference processes remain visible to the OS.
 
 Conversations live in memory by default. Opting into “Remember conversations” saves **unencrypted** history in this Windows user’s WebView storage. Disabling that option removes saved history while retaining the current in-memory session. “Clear all conversations” removes both. Models and an inference diagnostic log live under:
 
@@ -156,3 +156,42 @@ References: [Tauri + Nuxt](https://v2.tauri.app/start/frontend/nuxt/), [Windows 
 Responses render display/inline LaTeX with KaTeX, including `$$...$$`, `$...$`, `\[...\]`, and `\(...\)` delimiters. Stray single Markdown line-break backslashes around display formulas are normalized. TeX inside code fences remains literal. Highlight.js colors common programming languages and script aliases, including JavaScript/TypeScript, Python, Rust, SQL, Bash/shell, PowerShell/ps1, and batch files. Unlabeled fences use limited language detection; unsupported labels remain readable plain text.
 
 Math fonts and code themes are bundled locally. Model HTML is sanitized before trusted KaTeX markup is inserted; raw images, links, styles, scripts, and SVG remain blocked, and KaTeX trust features stay disabled. `pnpm test:rendering` checks the supplied vector formula, visible syntax colors/local fonts, the removed sidebar card, and proactive cross-chat recall in a dedicated native test profile.
+
+## Library and local RAG (0.3)
+
+Open **Library** above Settings to import PDF, DOCX, TXT, Markdown, CSV, or JSON. The app explicitly copies the original into app-local storage, retains extracted text, splits it into overlapping passages, and indexes real 384-dimensional embeddings in SQLite. Documents can be filtered, reindexed, and deleted with confirmation. Deletion removes the copied file and vectors, while older chat reference cards retain their saved excerpts.
+
+The first import or Settings → RAG Engine → Set up downloads the pinned **BGE small English v1.5 Q8** model (37 MB) from Hugging Face with SHA-256 verification. A separate authenticated loopback llama.cpp embedding process runs locally with two CPU threads. Indexing and cosine similarity search work offline after setup. This embedding model is optimized for English; scanned PDFs need OCR before import. Limits: 20 MB source, 2 million extracted UTF-8 bytes, 2,000 pages/passages per document. Settings shows documents, dimensions, passage counts, storage, indexing failures, and rebuild controls.
+
+Enable **Library** beside the composer to retrieve up to three passages with cosine similarity at least 0.5. Relevant passages enter the local model context as untrusted quoted text, with [L1] citation instructions and reference cards showing the actual saved excerpts. A missing match is reported; retrieval does not guarantee that a small model uses or cites it correctly.
+
+## Optional web search
+
+**Web** is off at each app start. Enabling it sends only the latest question’s text to the provider configured under Settings → Web search. Library excerpts, attachments, saved memories, and earlier chat turns are not sent to search providers. Wikipedia encyclopedia search works without a key. Broad web search uses your Brave Search API key, stored in the app-local web settings file; your plan’s limits apply. Replies are generated locally from returned search excerpts, with [W1] instructions and source cards. Source links open externally only on click. This is retrieval, not autonomous browsing or unrestricted network access for the model.
+
+## Generation performance
+
+Settings → Performance offers Auto, CPU, and Vulkan, CPU thread counts, and GPU layer offloading (start with 16). Auto probes Vulkan devices and falls back to CPU if GPU model startup fails. The actual loaded backend and measured generation tokens per second are shown. Integrated GPUs share RAM and can be slower than CPU; compare measured results. These controls do not overclock or alter voltage, clocks, or drivers. `pnpm ai:gpu` prepares the pinned Vulkan runtime; development/build hooks include it automatically.
+
+## Editing, versions, and closing
+
+The default browser context menu is disabled. Right-click either author’s message to copy it; selected text and code blocks offer additional copy actions. User messages support Edit & regenerate. Assistant replies can regenerate. Each edit creates a new conversation path while preserving the entire original path, including later turns and references. Use the conversation version arrows to revisit paths (up to 20); saved history includes versions when history is enabled. User/assistant action buttons also expose these actions without a mouse context menu. Code blocks have a copy button that copies raw code without formatting.
+
+Deleting a conversation or clearing history requires confirmation. Closing from the titlebar, Alt+F4, or tray Quit offers Cancel, Close to tray, and Quit app. Quit stops owned inference and embedding processes; hiding retains the session. The dialog warns when history is disabled or work is active.
+
+### Additional model downloads
+
+| Model              | Pinned quantization                             | Download |
+| ------------------ | ----------------------------------------------- | -------- |
+| Bonsai 2 4B        | Q2_0 (upstream-compatible; PQ2 requires a fork) | 1.21 GB  |
+| LFM3 1.7B          | Q4_K_M                                          | 1.10 GB  |
+| Phi-4 Mini 3.8B    | Q4_K_M                                          | 2.49 GB  |
+| NeoHorse-1 4B      | Q4_K_M                                          | 2.71 GB  |
+| Qwen3.8 Empero 4B  | Q4_K_M                                          | 2.78 GB  |
+| K2 Horizon 3.7B    | Q4_K_M                                          | 3.16 GB  |
+| Nemotron 3 Nano 4B | Q4_K_M                                          | 2.84 GB  |
+| MiniCPM5 2B        | Q4_K_M                                          | 1.56 GB  |
+
+Publisher repositories, immutable revisions, byte sizes, SHA-256 hashes, architecture, and license identifiers are in `models.json`. Headers were checked against llama.cpp b12977’s supported architecture list. These entries are text-only in Defrag AI; model cards may advertise additional capabilities that need separate adapters. Only download the models you choose. Individual answer quality and all GPU/model combinations are not exhaustively tested.
+
+Research: [llama.cpp Vulkan backend](https://github.com/ggml-org/llama.cpp/tree/master/docs/backend), [Bonsai upstream compatibility](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf), [BGE embedding model](https://huggingface.co/ggml-org/bge-small-en-v1.5-Q8_0-GGUF), [Brave API](https://api-dashboard.search.brave.com/documentation/services/web-search), [MediaWiki search API](https://www.mediawiki.org/wiki/API:Search).

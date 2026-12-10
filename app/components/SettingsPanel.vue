@@ -32,6 +32,11 @@ const currentMemoryBudget = computed(() =>
   memoryBudget(conversationOptions.value.memoryProfile, activeModel.value?.contextSize || 8192),
 )
 const category = ref('models')
+const clearConfirmation = ref(false)
+function confirmClearHistory() {
+  d.clearHistory()
+  clearConfirmation.value = false
+}
 const capability = ref('all')
 const memoryDraft = ref('')
 const edits = reactive<Record<string, string>>({})
@@ -41,6 +46,9 @@ const items = [
     label: 'Workspace',
     children: [
       { value: 'models', label: 'Models & device' },
+      { value: 'performance', label: 'Performance' },
+      { value: 'rag', label: 'RAG Engine' },
+      { value: 'web', label: 'Web search' },
       { value: 'preferences', label: 'Preferences' },
       { value: 'memories', label: 'Memories' },
       { value: 'about', label: 'About' },
@@ -231,7 +239,32 @@ onMounted(() =>
             device.
           </p>
         </template>
+        <PerformanceSettings v-else-if="category === 'performance'" :state="d" />
+        <RagSettings v-else-if="category === 'rag'" :state="d" />
+        <WebSettings v-else-if="category === 'web'" />
         <template v-else-if="category === 'preferences'">
+          <label class="field-label"
+            >Assistant name<input
+              :value="preferences.assistantName || 'Defrag AI'"
+              maxlength="60"
+              @change="
+                d.savePreferences({
+                  ...preferences,
+                  assistantName: ($event.target as HTMLInputElement).value.trim() || 'Defrag AI',
+                })
+              " /></label
+          ><label class="field-label"
+            >Your name<input
+              :value="preferences.userName || ''"
+              maxlength="60"
+              placeholder="Optional"
+              @change="
+                d.savePreferences({
+                  ...preferences,
+                  userName: ($event.target as HTMLInputElement).value.trim(),
+                })
+              "
+          /></label>
           <div class="setting-row">
             <div>
               <strong>Make this space yours</strong>
@@ -465,7 +498,7 @@ onMounted(() =>
               <strong>Clear all conversations</strong>
               <p>Remove session chats and saved history.</p>
             </div>
-            <button class="clear-button" :disabled="busy" @click="d.clearHistory()">
+            <button class="clear-button" :disabled="busy" @click="clearConfirmation = true">
               <Trash2 :size="14" />Clear
             </button>
           </div>
@@ -512,5 +545,14 @@ onMounted(() =>
     <footer class="modal-footer">
       <span>Defrag AI · Local workspace</span><span>Your preferences, your pace.</span>
     </footer>
+    <ConfirmDialog
+      v-if="clearConfirmation"
+      title="Clear all conversations?"
+      description="This removes every conversation and all saved versions from this device. It cannot be undone."
+      confirm-label="Clear conversations"
+      danger
+      @cancel="clearConfirmation = false"
+      @confirm="confirmClearHistory"
+    />
   </section>
 </template>

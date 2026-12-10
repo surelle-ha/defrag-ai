@@ -1,13 +1,16 @@
+mod acceleration;
 mod ai;
 mod device;
+mod rag;
 #[cfg(windows)]
 mod taskbar;
+mod web;
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager, State, WebviewWindow,
+    Emitter, Manager, State, WebviewWindow,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -82,6 +85,13 @@ fn toggle_window(window: &WebviewWindow) {
     }
 }
 
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.state::<ai::Inference>().shutdown();
+    app.state::<rag::Rag>().shutdown();
+    app.exit(0);
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(WindowState {
@@ -97,6 +107,8 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             app.manage(ai::Inference::new(app.handle())?);
+            app.manage(rag::Rag::new(app.handle())?);
+            app.manage(web::WebSearch::new(app.handle())?);
             let window = app
                 .get_webview_window("main")
                 .ok_or("Main window missing")?;
@@ -130,8 +142,12 @@ pub fn run() {
                         }
                     }
                     "quit" => {
-                        app.state::<ai::Inference>().shutdown();
-                        app.exit(0);
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            let _ = window.emit("close-requested", ());
+                        }
                     }
                     _ => {}
                 });
@@ -145,10 +161,25 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+                let _ = window.emit("close-requested", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
+            quit_app,
+            rag::rag_status,
+            rag::rag_setup,
+            rag::rag_import,
+            rag::rag_reindex,
+            rag::rag_delete,
+            rag::rag_search,
+            web::web_settings,
+            web::save_web_settings,
+            web::web_search,
+            web::open_reference,
+            ai::set_acceleration,
             protection_status,
             set_capture_protection,
             set_always_on_top,
@@ -163,6 +194,7 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<ai::Inference>().shutdown();
+                app.state::<rag::Rag>().shutdown();
             }
         });
 }

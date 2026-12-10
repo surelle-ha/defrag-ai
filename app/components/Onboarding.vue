@@ -15,7 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   complete: [value: Preferences, model: string, remember: boolean, install: boolean]
 }>()
-const choices = reactive({ ...props.preferences })
+const choices = reactive({ assistantName: 'Defrag AI', userName: '', ...props.preferences })
 const chosenModel = ref(props.selectedModel)
 const keepHistory = ref(props.remember)
 const install = ref(true)
@@ -113,6 +113,20 @@ onMounted(focusPanel)
         "
       >
         <Step title="Your space">
+          <div class="identity-fields">
+            <label class="field-label"
+              >Assistant name<input
+                v-model="choices.assistantName"
+                placeholder="Defrag AI"
+                maxlength="60" /></label
+            ><label class="field-label"
+              >Your name <small>(optional)</small
+              ><input
+                v-model="choices.userName"
+                placeholder="What should I call you?"
+                maxlength="60"
+            /></label>
+          </div>
           <h3>What brings you here?</h3>
           <p class="onboarding-hint">We’ll use this to guide the assistant’s replies.</p>
           <div class="onboarding-choices" role="group" aria-label="Main use">

@@ -1,4 +1,4 @@
-param([string]$Model = 'qwen3:0.6b', [switch]$RuntimeOnly)
+param([string]$Model = 'qwen3:0.6b', [switch]$RuntimeOnly, [switch]$Gpu)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 function Get-Sha256([string]$Path) {
@@ -34,11 +34,18 @@ New-Item -ItemType Directory -Force -Path $runtimeDir, $cacheDir | Out-Null
 # Pinned official Windows CPU release. No Python, CUDA, HF token, or Ollama needed.
 $runtimeTag = 'b12977'
 $runtimeHash = '1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8'
-$archive = Join-Path $cacheDir "llama-$runtimeTag-win-cpu-x64.zip"
+$backend = 'cpu'
+if ($Gpu) {
+    $backend = 'vulkan'
+    $runtimeHash = '7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f'
+    $runtimeDir = Join-Path $projectRoot 'src-tauri\runtime-vulkan'
+    New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
+}
+$archive = Join-Path $cacheDir "llama-$runtimeTag-win-$backend-x64.zip"
 if (!(Test-Path (Join-Path $runtimeDir 'llama-server.exe'))) {
-    Write-Output 'Downloading llama.cpp Windows CPU runtime (26 MB)...'
+    Write-Output "Downloading llama.cpp Windows $backend runtime..."
     if (!(Test-Path -LiteralPath $archive)) {
-        & curl.exe --fail --location --retry 3 --output $archive "https://github.com/ggml-org/llama.cpp/releases/download/$runtimeTag/llama-$runtimeTag-bin-win-cpu-x64.zip"
+        & curl.exe --fail --location --retry 3 --output $archive "https://github.com/ggml-org/llama.cpp/releases/download/$runtimeTag/llama-$runtimeTag-bin-win-$backend-x64.zip"
         if ($LASTEXITCODE -ne 0) { throw 'Runtime download failed. Re-run pnpm ai:setup.' }
     }
     if ((Get-Sha256 $archive) -ne $runtimeHash) {

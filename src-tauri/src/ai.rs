@@ -61,12 +61,25 @@ fn model_entry(id: &str) -> Result<Model, String> {
         .ok_or_else(|| "Choose a model from the library.".into())
 }
 struct Engine {
+    configuration: String,
     child: Child,
     url: String,
     key: String,
     model: String,
 }
+pub fn runtime_path(app: &AppHandle, gpu: bool) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let directory = if gpu { "runtime-vulkan" } else { "runtime" };
+    #[cfg(debug_assertions)]
+    let root = {
+        let _ = app;
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    };
+    #[cfg(not(debug_assertions))]
+    let root = app.path().resource_dir()?;
+    Ok(root.join(directory).join("llama-server.exe"))
+}
 pub struct Inference {
+    acceleration: Mutex<crate::acceleration::Acceleration>,
     client: reqwest::Client,
     downloads: reqwest::Client,
     tasks: Mutex<HashMap<String, CancellationToken>>,
@@ -80,17 +93,9 @@ impl Inference {
     pub fn new(app: &AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
         let models_dir = app.path().app_local_data_dir()?.join("models");
         std::fs::create_dir_all(&models_dir)?;
-        #[cfg(debug_assertions)]
-        let runtime = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("runtime")
-            .join("llama-server.exe");
-        #[cfg(not(debug_assertions))]
-        let runtime = app
-            .path()
-            .resource_dir()?
-            .join("runtime")
-            .join("llama-server.exe");
+        let runtime = runtime_path(app, false)?;
         Ok(Self {
+            acceleration: Mutex::new(crate::acceleration::Acceleration::new(app)?),
             client: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(3))
                 .no_proxy()
@@ -166,6 +171,40 @@ impl Inference {
         model: &Model,
         token: &CancellationToken,
     ) -> Result<(String, String), String> {
+        let (settings, available) = {
+            let a = self.acceleration.lock().unwrap();
+            (
+                a.settings.clone(),
+                !a.devices.is_empty() && !(a.settings.mode == "auto" && a.auto_failed),
+            )
+        };
+        let gpu = settings.mode != "cpu" && available;
+        if settings.mode == "vulkan" && !available {
+            return Err("No Vulkan GPU was detected. Update your GPU driver or choose CPU.".into());
+        }
+        let result = self.ensure_engine_once(model, token, gpu, &settings).await;
+        if result.is_err() && gpu && settings.mode == "auto" && !token.is_cancelled() {
+            if let Some(mut engine) = self.engine.lock().unwrap().take() {
+                let _ = engine.child.kill();
+                let _ = engine.child.wait();
+            }
+            self.acceleration.lock().unwrap().auto_failed = true;
+            self.acceleration.lock().unwrap().note =
+                "GPU startup failed; using CPU. Try fewer GPU layers in Settings → Performance."
+                    .into();
+            self.ensure_engine_once(model, token, false, &settings)
+                .await
+        } else {
+            result
+        }
+    }
+    async fn ensure_engine_once(
+        &self,
+        model: &Model,
+        token: &CancellationToken,
+        gpu: bool,
+        settings: &crate::acceleration::Settings,
+    ) -> Result<(String, String), String> {
         if !self.installed(model) {
             return Err("Download a model in Settings first.".into());
         }
@@ -181,11 +220,26 @@ impl Inference {
                 "llama.cpp runtime is missing. Run pnpm ai:runtime, then restart the app.".into(),
             );
         }
+        let configuration = format!("{gpu}:{}:{}", settings.threads, settings.gpu_layers);
+        let runtime = if gpu {
+            self.acceleration.lock().unwrap().runtime.clone()
+        } else {
+            self.runtime.clone()
+        };
+        let threads = if settings.threads == 0 {
+            (host.cores / 2).clamp(1, 8)
+        } else {
+            settings.threads
+        };
         let (url, key) = {
             let mut slot = self.engine.lock().unwrap();
             let reuse = slot
                 .as_mut()
-                .map(|e| e.model == model.id && e.child.try_wait().ok().flatten().is_none())
+                .map(|e| {
+                    e.model == model.id
+                        && e.configuration == configuration
+                        && e.child.try_wait().ok().flatten().is_none()
+                })
                 .unwrap_or(false);
             if !reuse {
                 if let Some(mut old) = slot.take() {
@@ -205,9 +259,9 @@ impl Inference {
                     self.models_dir.parent().unwrap().join("llama-server.log"),
                 )
                 .map_err(|e| e.to_string())?;
-                let mut command = Command::new(&self.runtime);
+                let mut command = Command::new(&runtime);
                 command
-                    .current_dir(self.runtime.parent().unwrap())
+                    .current_dir(runtime.parent().unwrap())
                     .args(["--model"])
                     .arg(self.models_dir.join(&model.file))
                     .args([
@@ -222,7 +276,13 @@ impl Inference {
                         "--parallel",
                         "1",
                         "--n-gpu-layers",
-                        "0",
+                        &if gpu {
+                            settings.gpu_layers.to_string()
+                        } else {
+                            "0".into()
+                        },
+                        "--threads",
+                        &threads.to_string(),
                         "--jinja",
                         "--no-webui",
                         "--offline",
@@ -246,7 +306,16 @@ impl Inference {
                 let child = command
                     .spawn()
                     .map_err(|e| format!("Could not start llama.cpp: {e}. Run pnpm ai:runtime."))?;
+                self.acceleration.lock().unwrap().effective = if gpu {
+                    format!(
+                        "Vulkan · {} GPU layers · {threads} CPU threads",
+                        settings.gpu_layers
+                    )
+                } else {
+                    format!("CPU · {threads} threads")
+                };
                 *slot = Some(Engine {
+                    configuration,
                     child,
                     url: format!("http://127.0.0.1:{port}"),
                     key,
@@ -293,7 +362,47 @@ pub fn engine_status(state: State<Inference>) -> Value {
         .into_iter()
         .filter(|m| state.compatible(m, &device))
         .collect();
-    json!({ "ready": state.runtime.exists(), "device": device, "compatible": compatible.iter().map(|m| &m.id).collect::<Vec<_>>(), "models": compatible.iter().filter(|m| state.installed(m)).map(|m| json!({"name":m.id,"size":m.size})).collect::<Vec<_>>(), "modelDir": state.models_dir })
+    let acceleration = state.acceleration.lock().unwrap();
+    json!({ "acceleration": {"settings":acceleration.settings,"devices":acceleration.devices,"effective":acceleration.effective,"note":acceleration.note,"vulkanAvailable":acceleration.runtime.exists()}, "ready": state.runtime.exists(), "device": device, "compatible": compatible.iter().map(|m| &m.id).collect::<Vec<_>>(), "models": compatible.iter().filter(|m| state.installed(m)).map(|m| json!({"name":m.id,"size":m.size})).collect::<Vec<_>>(), "modelDir": state.models_dir })
+}
+#[tauri::command]
+pub fn set_acceleration(
+    state: State<Inference>,
+    settings: crate::acceleration::Settings,
+) -> Result<(), String> {
+    if !["auto", "cpu", "vulkan"].contains(&settings.mode.as_str())
+        || settings.threads
+            > std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1)
+        || settings.gpu_layers > 128
+        || settings.gpu_layers == 0
+    {
+        return Err("Invalid acceleration settings.".into());
+    }
+    let _gate = state
+        .chat_gate
+        .try_lock()
+        .map_err(|_| "Stop the current response before changing performance settings.")?;
+    let mut a = state.acceleration.lock().unwrap();
+    if settings.mode == "vulkan" && a.devices.is_empty() {
+        return Err("No Vulkan GPU detected. Install a compatible GPU driver first.".into());
+    }
+    std::fs::write(
+        &a.path,
+        serde_json::to_vec(&settings).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    a.settings = settings;
+    a.note.clear();
+    a.auto_failed = false;
+    a.effective = "Applies on next response".into();
+    drop(a);
+    if let Some(mut engine) = state.engine.lock().unwrap().take() {
+        let _ = engine.child.kill();
+        let _ = engine.child.wait();
+    }
+    Ok(())
 }
 #[tauri::command]
 pub fn start_engine(state: State<Inference>) -> Result<(), String> {
@@ -387,6 +496,7 @@ fn validate_messages(messages: &[Message], model: &Model) -> Result<(), String> 
 
 #[derive(Serialize)]
 pub struct ChatResult {
+    tokens_per_second: Option<f64>,
     content: String,
     stopped: bool,
 }
@@ -427,6 +537,7 @@ pub async fn chat(
     validate_messages(&messages, &model)?;
     let cancel = state.register(&request_id)?;
     let mut answer = String::new();
+    let mut tokens_per_second = None;
     let result: Result<(), String> = async {
         on_event.send(json!({"status":"Loading local model…"})).map_err(|e| e.to_string())?;
         let (url, key) = state.ensure_engine(&model, &cancel).await?;
@@ -456,6 +567,7 @@ pub async fn chat(
             for line in parser.push(&chunk.map_err(|e| e.to_string())?)? {
                 if line == "[DONE]" { done = true; break; }
                 let value: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+                if let Some(rate) = value["timings"]["predicted_per_second"].as_f64() { tokens_per_second = Some(rate); }
                 if let Some(error) = value.get("error") { return Err(error.to_string()); }
                 let content = value["choices"][0]["delta"]["content"].as_str().unwrap_or_default();
                 if !content.is_empty() {
@@ -479,6 +591,7 @@ pub async fn chat(
         result?;
     }
     Ok(ChatResult {
+        tokens_per_second,
         content: answer,
         stopped,
     })

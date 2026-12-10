@@ -1,4 +1,6 @@
 export type Preferences = {
+  assistantName?: string
+  userName?: string
   useCase: 'general' | 'writing' | 'coding' | 'learning'
   responseStyle: 'concise' | 'balanced' | 'detailed'
 }
@@ -14,7 +16,27 @@ export function readPreferences(value: string | null): Preferences | null {
       !['concise', 'balanced', 'detailed'].includes(data.responseStyle)
     )
       return null
-    return { useCase: data.useCase, responseStyle: data.responseStyle }
+    return {
+      useCase: data.useCase,
+      responseStyle: data.responseStyle,
+      ...(typeof data.assistantName === 'string'
+        ? {
+            assistantName:
+              data.assistantName
+                .replace(/[\r\n]/g, ' ')
+                .trim()
+                .slice(0, 60) || 'Defrag AI',
+          }
+        : {}),
+      ...(typeof data.userName === 'string'
+        ? {
+            userName: data.userName
+              .replace(/[\r\n]/g, ' ')
+              .trim()
+              .slice(0, 60),
+          }
+        : {}),
+    }
   } catch {
     return null
   }
@@ -32,5 +54,5 @@ export function preferencePrompt(preferences: Preferences) {
     coding: 'I mainly use this assistant for programming. Prefer concrete, correct code examples.',
     learning: 'I mainly use this assistant for learning. Explain unfamiliar concepts clearly.',
   }
-  return `${styles[preferences.responseStyle]} ${interests[preferences.useCase]}`
+  return `Your assistant name is ${JSON.stringify(preferences.assistantName?.trim().slice(0, 60) || 'Defrag AI')}.${preferences.userName?.trim() ? ` The user's name is ${JSON.stringify(preferences.userName.trim().slice(0, 60))}.` : ''} ${styles[preferences.responseStyle]} ${interests[preferences.useCase]}`
 }

@@ -8,6 +8,15 @@ function fragment(source: string) {
   return node
 }
 describe('math and code rendering', () => {
+  it('adds trusted copy controls only to code blocks and preserves the raw code text', () => {
+    const node = fragment(
+      '```javascript\nconst label = "<Newton>";\n```\n<button class="copy-code" onclick="alert(1)">Fake control</button>',
+    )
+    expect(node.querySelectorAll('button.copy-code')).toHaveLength(1)
+    expect(node.querySelector('pre code')?.textContent).toBe('const label = "<Newton>";\n')
+    expect(node.querySelector('button.copy-code')?.textContent).toBe('Copy code')
+    expect(node.querySelector('[onclick]')).toBeNull()
+  })
   it('renders the user vector formula with stray Markdown line-break slashes', () => {
     const source = String.raw`Vector length:
 $$\

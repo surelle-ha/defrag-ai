@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import {
+  BookOpen,
+  Globe,
+  Pencil,
+  RotateCcw,
+  ChevronLeft,
+  ChevronRight,
   ArrowUp,
   ArrowUpRight,
   Check,
@@ -28,6 +34,9 @@ import {
   Paperclip,
   Image as ImageIcon,
 } from '@lucide/vue'
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { Message } from '~/utils/chat'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { readAttachment, DOCUMENT_ACCEPT, IMAGE_ACCEPT, type Attachment } from '~/utils/attachments'
 import type { Preferences } from '~/utils/preferences'
@@ -61,6 +70,81 @@ const {
   activeModel,
   memorySaving,
 } = d
+const { librarySearch, webSearch } = d
+const libraryOpen = ref(false)
+const closing = ref(false)
+const quitting = ref(false)
+const deleteId = ref('')
+const editing = ref('')
+const editDraft = ref('')
+const menu = ref<{
+  x: number
+  y: number
+  message: Message
+  selection: string
+  code: string
+} | null>(null)
+let closeListener: UnlistenFn | undefined
+function contextMenu(event: MouseEvent) {
+  event.preventDefault()
+  const target = event.target as HTMLElement
+  const article = target.closest<HTMLElement>('[data-message-id]')
+  const message = current.value?.messages.find((m) => m.id === article?.dataset.messageId)
+  if (!message) {
+    menu.value = null
+    return
+  }
+  menu.value = {
+    x: Math.max(8, Math.min(event.clientX, window.innerWidth - 226)),
+    y: Math.max(8, Math.min(event.clientY, window.innerHeight - 210)),
+    message,
+    selection: window.getSelection()?.toString() || '',
+    code: target.closest('pre')?.querySelector('code')?.textContent || '',
+  }
+}
+function startEdit(message: Message) {
+  editing.value = message.id
+  editDraft.value = message.content
+  menu.value = null
+  nextTick(() => document.querySelector<HTMLTextAreaElement>('.message-edit textarea')?.focus())
+}
+async function submitEdit() {
+  const id = editing.value
+  const text = editDraft.value
+  editing.value = ''
+  await d.editMessage(id, text)
+}
+async function quit() {
+  quitting.value = true
+  try {
+    await invoke('quit_app')
+  } catch (e) {
+    quitting.value = false
+    d.notify('Could not close app', String(e), 'error')
+  }
+}
+async function tray() {
+  closing.value = false
+  await windowAction('hide')
+}
+function dismissMenu(event: MouseEvent) {
+  if (!(event.target as HTMLElement).closest('.chat-context-menu')) menu.value = null
+}
+function confirmDelete() {
+  d.deleteChat(deleteId.value)
+  deleteId.value = ''
+}
+function copyMenu(kind: 'selection' | 'code' | 'message') {
+  const item = menu.value
+  if (!item) return
+  void copy(item.message.id, kind === 'message' ? item.message.content : item[kind])
+  menu.value = null
+}
+function regenerateMenu() {
+  const item = menu.value
+  if (item) void d.regenerate(item.message.id)
+  menu.value = null
+}
 const draft = ref('')
 const settings = ref(false)
 const sidebar = ref(true)
@@ -221,6 +305,11 @@ function keydown(event: KeyboardEvent) {
   if (viewedImage.value) return
   if (!onboarded.value || customize.value) return
   if (event.key === 'Escape') {
+    if (menu.value) {
+      menu.value = null
+      return
+    }
+    if (closing.value || deleteId.value || libraryOpen.value || editing.value) return
     if (settings.value) settings.value = false
     else void windowAction('hide')
   }
@@ -249,9 +338,22 @@ function trapFocus(event: KeyboardEvent) {
 }
 onMounted(() => {
   window.addEventListener('keydown', keydown)
+  document.addEventListener('contextmenu', contextMenu)
+  document.addEventListener('click', dismissMenu)
+  if (d.native.value)
+    void listen('close-requested', () => {
+      closing.value = true
+    }).then((fn) => {
+      closeListener = fn
+    })
   input.value?.focus()
 })
-onUnmounted(() => window.removeEventListener('keydown', keydown))
+onUnmounted(() => {
+  window.removeEventListener('keydown', keydown)
+  document.removeEventListener('contextmenu', contextMenu)
+  document.removeEventListener('click', dismissMenu)
+  closeListener?.()
+})
 watch(
   () => current.value?.messages.map((m) => m.content).join(''),
   async () => {
@@ -301,7 +403,7 @@ watch(currentId, async () => {
             class="delete-chat icon-button"
             :disabled="busy"
             aria-label="Delete conversation"
-            @click="d.deleteChat(conversation.id)"
+            @click="deleteId = conversation.id"
           >
             <Trash2 :size="13" />
           </button>
@@ -312,11 +414,17 @@ watch(currentId, async () => {
         </div>
       </div>
       <div class="sidebar-bottom">
+        <button class="settings-button" @click="libraryOpen = true">
+          <BookOpen :size="16" /> Library
+          <span v-if="d.rag.status.value?.documents.length" class="library-count">{{
+            d.rag.status.value.documents.length
+          }}</span>
+        </button>
         <button class="settings-button" @click="settings = true">
           <Settings2 :size="16" /> Settings <kbd>Ctrl ,</kbd>
         </button>
         <div class="sidebar-footer">
-          <div class="avatar">D</div>
+          <div class="avatar">{{ (preferences.userName || 'D').charAt(0).toUpperCase() }}</div>
           <span>Your personal workspace<small>Room to think, just for you.</small></span>
         </div>
       </div>
@@ -358,9 +466,9 @@ watch(currentId, async () => {
             <Maximize2 :size="12" /></button
           ><button
             class="window-close"
-            aria-label="Hide to tray"
-            title="Hide to tray · Ctrl+Shift+Space to bring back"
-            @click="windowAction('hide')"
+            aria-label="Close Defrag AI"
+            title="Close Defrag AI"
+            @click="closing = true"
           >
             <X :size="16" />
           </button>
@@ -379,6 +487,25 @@ watch(currentId, async () => {
       </div>
 
       <div ref="scroller" class="conversation-scroll">
+        <div v-if="current?.branches?.length" class="version-viewer">
+          <span>Conversation version</span
+          ><button
+            class="icon-button"
+            aria-label="Previous version"
+            :disabled="busy || !(current.activeBranch || 0)"
+            @click="d.switchVersion((current.activeBranch || 0) - 1)"
+          >
+            <ChevronLeft :size="15" /></button
+          ><strong>{{ (current.activeBranch || 0) + 1 }} / {{ current.branches.length }}</strong
+          ><button
+            class="icon-button"
+            aria-label="Next version"
+            :disabled="busy || (current.activeBranch || 0) >= current.branches.length - 1"
+            @click="d.switchVersion((current.activeBranch || 0) + 1)"
+          >
+            <ChevronRight :size="15" /></button
+          ><small>{{ current.branches[current.activeBranch || 0]?.label }}</small>
+        </div>
         <Transition appear :css="false" @enter="motion.welcome" @enter-cancelled="motion.cancel">
           <section v-if="!current?.messages.length" class="welcome">
             <div class="welcome-topline"><span />A LITTLE SPACE TO THINK<span /></div>
@@ -426,17 +553,39 @@ watch(currentId, async () => {
           <article
             v-for="message in current.messages"
             :key="message.id"
+            :data-message-id="message.id"
             class="message"
             :class="message.role"
           >
             <div v-if="message.role === 'assistant'" class="assistant-avatar">
-              <BrandIcon />
+              <Sparkles :size="17" />
             </div>
             <div class="message-body">
               <div v-if="message.role === 'assistant'" class="message-author">
-                Defrag <span>LOCAL</span>
+                {{ preferences.assistantName || 'Defrag AI' }}
               </div>
-              <div v-if="message.role === 'user'" class="user-text">
+              <div v-if="editing === message.id" class="message-edit">
+                <label :for="'edit-' + message.id">Edit your message</label
+                ><textarea
+                  :id="'edit-' + message.id"
+                  v-model="editDraft"
+                  rows="4"
+                  maxlength="100000"
+                  @keydown.esc.stop="editing = ''"
+                />
+                <div>
+                  <button class="secondary-button" @click="editing = ''">Cancel</button
+                  ><button
+                    class="primary-button"
+                    :disabled="busy || !editDraft.trim()"
+                    @click="submitEdit"
+                  >
+                    Save &amp; regenerate
+                  </button>
+                </div>
+                <small>The current conversation is kept as a previous version.</small>
+              </div>
+              <div v-else-if="message.role === 'user'" class="user-text">
                 {{ message.content }}
                 <div v-if="message.attachments?.length" class="message-attachments">
                   <div v-for="attachment in message.attachments" :key="attachment.id">
@@ -472,6 +621,7 @@ watch(currentId, async () => {
                   @settle="(seconds: number) => (message.thoughtSeconds ??= seconds)"
                 />
                 <MarkdownMessage v-if="message.content" :content="message.content" />
+                <SourceCards v-if="message.sources?.length" :sources="message.sources" />
                 <div v-else-if="message.state !== 'streaming'" class="message-empty">
                   {{
                     message.state === 'error'
@@ -480,6 +630,28 @@ watch(currentId, async () => {
                   }}
                 </div>
               </template>
+              <div
+                v-if="message.role === 'user' && editing !== message.id"
+                class="message-tools user-message-tools"
+              >
+                <button
+                  class="icon-button"
+                  aria-label="Copy message"
+                  @click="copy(message.id, message.content)"
+                >
+                  <Check v-if="copied === message.id" :size="13" /><Copy
+                    v-else
+                    :size="13"
+                  /></button
+                ><button
+                  class="icon-button"
+                  aria-label="Edit message"
+                  :disabled="busy"
+                  @click="startEdit(message)"
+                >
+                  <Pencil :size="13" />
+                </button>
+              </div>
               <div
                 v-if="message.role === 'assistant' && message.state !== 'streaming'"
                 class="message-tools"
@@ -494,6 +666,13 @@ watch(currentId, async () => {
                     v-else
                     :size="13"
                   /></button
+                ><button
+                  class="icon-button"
+                  aria-label="Regenerate response"
+                  :disabled="busy"
+                  @click="d.regenerate(message.id)"
+                >
+                  <RotateCcw :size="13" /></button
                 ><span v-if="message.state === 'stopped'">Stopped</span
                 ><span v-if="message.state === 'error'">Interrupted · see error below</span>
               </div>
@@ -593,9 +772,38 @@ watch(currentId, async () => {
               ></template>
               <span class="composer-label"
                 ><Fingerprint :size="12" />{{
-                  readingAttachment ? 'Reading attachment…' : 'Your thoughts stay local'
+                  readingAttachment
+                    ? 'Reading attachment…'
+                    : webSearch
+                      ? 'Generation stays local'
+                      : 'Your thoughts stay local'
                 }}</span
               >
+            </div>
+            <div class="search-toggles">
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="librarySearch"
+                aria-label="Library search"
+                :class="{ enabled: librarySearch }"
+                :disabled="busy"
+                title="Include relevant passages from your local Library"
+                @click="librarySearch = !librarySearch"
+              >
+                <BookOpen :size="13" /> Library</button
+              ><button
+                type="button"
+                role="switch"
+                :aria-checked="webSearch"
+                aria-label="Web search"
+                :class="{ enabled: webSearch }"
+                :disabled="busy"
+                title="Send the text of your latest question to your configured search provider"
+                @click="webSearch = !webSearch"
+              >
+                <Globe :size="13" /> Web
+              </button>
             </div>
             <div class="composer-actions">
               <span>{{
@@ -624,6 +832,10 @@ watch(currentId, async () => {
             </div>
           </div>
         </form>
+        <p v-if="webSearch" class="web-disclosure">
+          <Globe :size="11" /> Web search is on. Your next question’s text goes to the search
+          provider; generation stays local.
+        </p>
         <footer class="composer-footer">
           <span
             ><span class="dot" :class="{ online: ready }" />{{
@@ -654,6 +866,57 @@ watch(currentId, async () => {
         <SettingsPanel :state="d" @close="settings = false" @customize="openCustomization" />
       </div>
     </Transition>
+    <LibraryModal v-if="libraryOpen" :state="d" @close="libraryOpen = false" />
+    <ConfirmDialog
+      v-if="deleteId"
+      title="Delete conversation?"
+      description="This removes the conversation and all of its saved versions from this device. It cannot be undone."
+      confirm-label="Delete conversation"
+      danger
+      @cancel="deleteId = ''"
+      @confirm="confirmDelete"
+    />
+    <ConfirmDialog
+      v-if="closing"
+      title="Close Defrag AI?"
+      :description="
+        (busy || d.rag.working.value ? 'Work is still running. Quitting stops it. ' : '') +
+        (remember
+          ? 'Saved conversations will be here next time.'
+          : 'Conversation history is off. Quitting discards chats kept only in memory.')
+      "
+      confirm-label="Quit app"
+      alternate-label="Close to tray"
+      :working="quitting"
+      @cancel="closing = false"
+      @alternate="tray"
+      @confirm="quit"
+    />
+    <div
+      v-if="menu"
+      class="chat-context-menu"
+      role="menu"
+      :style="{ left: menu.x + 'px', top: menu.y + 'px' }"
+      @keydown.esc.stop="menu = null"
+    >
+      <button v-if="menu.selection" role="menuitem" @click="copyMenu('selection')">
+        <Copy :size="14" /> Copy selection</button
+      ><button v-if="menu.code" role="menuitem" @click="copyMenu('code')">
+        <Code2 :size="14" /> Copy code</button
+      ><button role="menuitem" @click="copyMenu('message')">
+        <Copy :size="14" />
+        {{ menu.message.role === 'user' ? 'Copy message' : 'Copy response' }}</button
+      ><button
+        v-if="menu.message.role === 'user'"
+        role="menuitem"
+        :disabled="busy"
+        @click="startEdit(menu.message)"
+      >
+        <Pencil :size="14" /> Edit &amp; regenerate</button
+      ><button v-else role="menuitem" :disabled="busy" @click="regenerateMenu">
+        <RotateCcw :size="14" /> Regenerate response</button
+      ><span>Edits and regenerations keep previous versions.</span>
+    </div>
     <Onboarding
       v-if="!onboarded || customize"
       :preferences="preferences"

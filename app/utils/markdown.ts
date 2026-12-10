@@ -104,6 +104,7 @@ export function renderMarkdown(content: string): string {
     parser.parse(normalizeMath(content), { async: false, breaks: true }),
     {
       FORBID_TAGS: [
+        'button',
         'img',
         'a',
         'video',
@@ -126,6 +127,15 @@ export function renderMarkdown(content: string): string {
     const rendered = math.get(placeholder.getAttribute('data-defrag-math') || '')
     if (rendered) placeholder.innerHTML = rendered
     placeholder.removeAttribute('data-defrag-math')
+  }
+  for (const pre of template.content.querySelectorAll('pre')) {
+    if (!pre.querySelector('code')) continue
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'copy-code'
+    button.textContent = 'Copy code'
+    button.setAttribute('aria-label', 'Copy code')
+    pre.append(button)
   }
   return template.innerHTML
 }

@@ -12,3 +12,16 @@
 - **Vue Bits BranchedMenu**: supplied component source from [Vue Bits](https://vue-bits.dev/) integrated as settings navigation. **PDF.js, Mammoth, sysinfo, Husky, and Commitlint** retain their upstream licenses.
 
 - **KaTeX, marked-katex-extension, marked-highlight, and Highlight.js**: MIT; upstream licenses retained by the dependencies. KaTeX font assets retain their bundled license notices. Assets are served locally.
+
+- **llama.cpp Vulkan runtime b12977**: MIT, official Windows x64 archive SHA-256 `7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f`. Runtime licenses are bundled in `runtime-vulkan/`.
+- **BGE small English v1.5 Q8**: MIT, [ggml-org model card](https://huggingface.co/ggml-org/bge-small-en-v1.5-Q8_0-GGUF); downloaded separately for local embeddings.
+- **SQLite/rusqlite, base64, scraper** retain their upstream licenses.
+- **Newton icon**: built-in image_gen adaptation of a [public-domain historical portrait](https://en.wikisource.org/wiki/File:GodfreyKneller-IsaacNewton-1689.jpg); see `docs/branding.md`.
+- **Bonsai 2 · 4B**: `apache-2.0` according to the [publisher model card](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf). Weights are separate optional downloads; consult the publisher’s full terms. Exact files and revisions are pinned in `models.json`.
+- **LFM3 · 1.7B**: `other` according to the [publisher model card](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF). Weights are separate optional downloads; consult the publisher’s full terms. Exact files and revisions are pinned in `models.json`.
+- **Phi-4 Mini · 3.8B**: `mit` according to the [publisher model card](https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF). Weights are separate optional downloads; consult the publisher’s full terms. Exact files and revisions are pinned in `models.json`.
+- **NeoHorse-1 · 4B**: `apache-2.0` according to the [publisher model card](https://huggingface.co/TokenRhythm/NeoHorse-1-4B-GGUF). Weights are separate optional downloads; consult the publisher’s full terms. Exact files and revisions are pinned in `models.json`.
+- **Qwen3.8 Empero · 4B**: `apache-2.0` according to the [publisher model card](https://huggingface.co/empero-ai/Qwen3.8-4B-Distill-GGUF). Weights are separate optional downloads; consult the publisher’s full terms. Exact files and revisions are pinned in `models.json`.
+- **K2 Horizon · 3.7B**: `apache-2.0` according to the [publisher model card](https://huggingface.co/IFM/K2-Horizon-3.7B-GGUF). Weights are separate optional downloads; consult the publisher’s full terms. Exact files and revisions are pinned in `models.json`.
+- **Nemotron 3 Nano · 4B**: `other` according to the [publisher model card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF). Weights are separate optional downloads; consult the publisher’s full terms. Exact files and revisions are pinned in `models.json`.
+- **MiniCPM5 · 2B**: `apache-2.0` according to the [publisher model card](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF). Weights are separate optional downloads; consult the publisher’s full terms. Exact files and revisions are pinned in `models.json`.

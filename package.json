@@ -1,6 +1,6 @@
 {
   "name": "defrag-ai",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.25.1",
@@ -24,7 +24,8 @@
     "commitlint": "commitlint",
     "test:features": "node scripts/smoke-features.mjs",
     "test:options": "node scripts/smoke-options.mjs",
-    "test:rendering": "node scripts/smoke-rendering.mjs"
+    "test:rendering": "node scripts/smoke-rendering.mjs",
+    "ai:gpu": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-ai.ps1 -RuntimeOnly -Gpu"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.4.0",

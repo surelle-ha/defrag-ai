@@ -1,3 +1,5 @@
+import { forkConversation, saveBranch, selectBranch } from '~/utils/versions'
+import { sourceContext, type Source } from '~/utils/sources'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import type { Conversation } from '~/utils/chat'
 import {
@@ -45,6 +47,16 @@ type Frame = {
 }
 
 export function useDefrag() {
+  const rag = useRag(notify)
+  const librarySearch = ref(false)
+  const webSearch = ref(false)
+  const acceleration = ref<{
+    settings: { mode: string; threads: number; gpuLayers: number }
+    devices: string[]
+    effective: string
+    note: string
+    vulkanAvailable: boolean
+  } | null>(null)
   const native = ref(false)
   const conversations = ref<Conversation[]>([])
   const currentId = ref('')
@@ -233,7 +245,9 @@ export function useDefrag() {
         modelDir: string
         device: DeviceProfile
         compatible: string[]
+        acceleration: NonNullable<typeof acceleration.value>
       }>('engine_status')
+      acceleration.value = status.acceleration
       models.value = status.models
       device.value = status.device
       compatible.value = status.compatible
@@ -293,7 +307,9 @@ export function useDefrag() {
       attachments,
     }
     const contextSize = activeModel.value?.contextSize || 8192
+    let retrievalContext = ''
     const options = () => ({
+      retrievalContext,
       memoryProfile: conversationOptions.value.memoryProfile,
       autoCompact: conversationOptions.value.autoCompact,
       summary: conversation.summary,
@@ -362,6 +378,45 @@ export function useDefrag() {
       }
     }
     try {
+      const sources: Source[] = []
+      if (librarySearch.value) {
+        thinkingLabel.value = 'Searching your local Library…'
+        const status = await invoke<{ ready: boolean; documents: { status: string }[] }>(
+          'rag_status',
+        )
+        if (!status.ready)
+          throw new Error('Set up the RAG Engine in Settings before using Library search.')
+        if (status.documents.some((doc) => doc.status === 'ready'))
+          sources.push(...(await invoke<Source[]>('rag_search', { query: text.slice(0, 8000) })))
+        if (!sources.length)
+          notify(
+            'No Library match',
+            'No relevant indexed passage was found for this question.',
+            'info',
+          )
+      }
+      if (stopRequested) {
+        assistant().state = 'stopped'
+        return
+      }
+      if (webSearch.value) {
+        thinkingLabel.value = 'Searching the web…'
+        sources.push(
+          ...(await invoke<Source[]>('web_search', { query: text.slice(0, 3000) })).slice(0, 3),
+        )
+        if (!sources.some((source) => source.kind === 'web'))
+          notify('No web results', 'The search provider returned no references.', 'info')
+      }
+      assistant().sources = sources
+      retrievalContext = sourceContext(sources)
+      context = contextMessages(
+        conversation.messages,
+        preferences.value,
+        memoryEnabled.value ? memories.value : [],
+        contextSize,
+        !!activeModel.value?.images,
+        options(),
+      )
       if (plan) {
         thinkingLabel.value = 'Compacting earlier messages…'
         let summary = fallbackSummary(plan.transcript)
@@ -418,7 +473,11 @@ export function useDefrag() {
         return
       }
       chatRequest = id
-      const result = await invoke<{ content: string; stopped: boolean }>('chat', {
+      const result = await invoke<{
+        content: string
+        stopped: boolean
+        tokens_per_second?: number
+      }>('chat', {
         requestId: id,
         model: model.value,
         messages: context,
@@ -426,6 +485,9 @@ export function useDefrag() {
       })
       // The final snapshot is authoritative even if an IPC stream callback is delayed.
       chatRequest = ''
+      if (result.tokens_per_second)
+        speed.value = `${result.tokens_per_second.toFixed(1)} tokens / sec`
+      void refresh(true)
       assistant().content = result.content
       assistant().state = result.stopped ? 'stopped' : 'complete'
       const source = memorySource(text)
@@ -485,8 +547,66 @@ export function useDefrag() {
       fail(e)
     } finally {
       chatRequest = ''
+      saveBranch(conversation)
       busy.value = false
       memorySaving.value = false
+    }
+  }
+  async function editMessage(messageId: string, text: string, label = 'Edited prompt') {
+    const c = current.value
+    if (!c || busy.value || !text.trim()) return
+    const message = c.messages.find((m) => m.id === messageId && m.role === 'user')
+    if (!message) return
+    if (!native.value || !online.value || !models.value.some((m) => m.name === model.value))
+      return fail('Choose an installed model before regenerating.')
+    try {
+      const prefix = c.messages.slice(
+        0,
+        c.messages.findIndex((m) => m.id === messageId),
+      )
+      const context = contextMessages(
+        [...prefix, { ...message, content: text }],
+        preferences.value,
+        memoryEnabled.value ? memories.value : [],
+        activeModel.value?.contextSize || 8192,
+        !!activeModel.value?.images,
+      )
+      if (
+        activeModel.value?.images &&
+        !context.some(
+          (m) => Array.isArray(m.content) && m.content.some((part) => part.type === 'image_url'),
+        )
+      )
+        throw new Error(
+          'The original image is no longer in memory. Attach it again in a new message before regenerating.',
+        )
+      forkConversation(c, messageId, label)
+      await send(text, message.attachments || [])
+      saveBranch(c)
+    } catch (e) {
+      fail(e)
+    }
+  }
+  async function regenerate(messageId: string) {
+    const c = current.value
+    if (!c || busy.value) return
+    const index = c.messages.findIndex((m) => m.id === messageId)
+    const user = c.messages
+      .slice(0, index)
+      .reverse()
+      .find((m) => m.role === 'user')
+    if (user) await editMessage(user.id, user.content, 'Regenerated response')
+  }
+  function switchVersion(index: number) {
+    if (current.value && !busy.value) selectBranch(current.value, index)
+  }
+  async function saveAcceleration(settings: { mode: string; threads: number; gpuLayers: number }) {
+    try {
+      await invoke('set_acceleration', { settings })
+      await refresh(true)
+      notify('Performance settings saved', 'Changes apply to the next response.')
+    } catch (e) {
+      fail(e)
     }
   }
   async function stop() {
@@ -638,6 +758,14 @@ export function useDefrag() {
   })
 
   return {
+    rag,
+    librarySearch,
+    webSearch,
+    acceleration,
+    saveAcceleration,
+    editMessage,
+    regenerate,
+    switchVersion,
     native,
     conversations,
     currentId,
