@@ -55,6 +55,7 @@ impl Rag {
         let db = state.db()?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,name TEXT NOT NULL,size INTEGER NOT NULL,added INTEGER NOT NULL,pages TEXT NOT NULL,status TEXT NOT NULL,error TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY,document_id TEXT NOT NULL,page INTEGER NOT NULL,text TEXT NOT NULL,vector BLOB NOT NULL,FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS chunks_document ON chunks(document_id);")?;
         db.execute("UPDATE documents SET status='pending', error='Indexing was interrupted. Rebuild this document.' WHERE status='indexing'", [])?;
+        crate::keyword_search::initialize(&db)?;
         Ok(state)
     }
     fn db(&self) -> Result<Connection, String> {
@@ -501,6 +502,13 @@ pub async fn rag_delete(state: State<'_, Rag>, id: String) -> Result<(), String>
     db.execute("DELETE FROM documents WHERE id=?", [id])
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+#[tauri::command]
+pub fn rag_keyword_search(
+    state: State<Rag>,
+    query: String,
+) -> Result<Vec<crate::keyword_search::DocumentMatch>, String> {
+    crate::keyword_search::lookup(&state.db()?, &query)
 }
 #[tauri::command]
 pub async fn rag_search(state: State<'_, Rag>, query: String) -> Result<Value, String> {

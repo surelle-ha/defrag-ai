@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Search,
   BookOpen,
   Globe,
   Pencil,
@@ -41,6 +42,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { readAttachment, DOCUMENT_ACCEPT, IMAGE_ACCEPT, type Attachment } from '~/utils/attachments'
 import type { Preferences } from '~/utils/preferences'
 import type { PromptBarSource } from '~/components/PromptBar.vue'
+import type { SearchResult } from '~/utils/search'
 
 const d = useDefrag()
 const motion = useMotion()
@@ -72,6 +74,10 @@ const {
   memorySaving,
 } = d
 const { librarySearch, webSearch } = d
+const searchOpen = ref(false)
+const settingsPage = ref('models')
+const settingsFocus = ref('')
+const libraryDocument = ref('')
 const libraryOpen = ref(false)
 const profileOpen = ref(false)
 const closing = ref(false)
@@ -207,9 +213,70 @@ function selectPromptSource(key: string) {
   else if (key === 'image') imageInput.value?.click()
   else if (key === 'library') librarySearch.value = !librarySearch.value
   else if (key === 'web') webSearch.value = !webSearch.value
-  else if (key === 'models') settings.value = true
+  else if (key === 'models') openSettings('models')
 }
 
+function openSearch() {
+  settings.value = false
+  libraryOpen.value = false
+  profileOpen.value = false
+  searchOpen.value = true
+}
+function openSettings(page = 'models', focus = '') {
+  searchOpen.value = false
+  libraryOpen.value = false
+  profileOpen.value = false
+  settingsPage.value = page
+  settingsFocus.value = focus
+  settings.value = true
+}
+function openLibrary(id = '') {
+  searchOpen.value = false
+  settings.value = false
+  profileOpen.value = false
+  libraryDocument.value = id
+  libraryOpen.value = true
+}
+async function navigateSearch(result: SearchResult) {
+  if (result.kind === 'chat') {
+    if (busy.value) return
+    searchOpen.value = false
+    editing.value = ''
+    d.selectChat(result.chatId!)
+    if (result.version != null) d.switchVersion(result.version)
+    await nextTick()
+    const target = Array.from(document.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+      (el) => el.dataset.messageId === result.messageId,
+    )
+    if (target) {
+      target.scrollIntoView({
+        block: 'center',
+        behavior: window.matchMedia('(prefers-reduced-motion:reduce)').matches
+          ? 'instant'
+          : 'smooth',
+      })
+      target.classList.add('search-highlight')
+      target.setAttribute('tabindex', '-1')
+      target.focus({ preventScroll: true })
+      setTimeout(() => target.classList.remove('search-highlight'), 2400)
+    }
+  } else if (result.kind === 'document') openLibrary(result.documentId)
+  else if (result.kind === 'model' || result.kind === 'memory' || result.kind === 'setting')
+    openSettings(result.target, result.focusId)
+  else if (result.target === 'library') openLibrary()
+  else if (result.target === 'profile') {
+    searchOpen.value = false
+    profileOpen.value = true
+  } else if (result.target === 'new') {
+    if (!busy.value) {
+      searchOpen.value = false
+      d.newChat()
+      nextTick(() => input.value?.focusInput())
+    }
+  } else if (result.target === 'window') openSettings('window')
+  else if (result.target === 'search')
+    document.querySelector<HTMLInputElement>('[aria-label="Search your workspace"]')?.focus()
+}
 const prompts = [
   {
     icon: Feather,
@@ -262,7 +329,7 @@ async function finishOnboarding(
   customize.value = false
   d.notify('Your space is ready', 'You can change these preferences in Settings.')
   if (!models.value.some((m) => m.name === chosenModel)) {
-    settings.value = true
+    openSettings('models')
     if (install) await d.download(chosenModel)
   }
   await nextTick()
@@ -352,6 +419,15 @@ async function copy(id: string, text: string) {
   }
 }
 function keydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    if (onboarded.value && !customize.value) {
+      if (searchOpen.value) searchOpen.value = false
+      else openSearch()
+    }
+    return
+  }
+  if (searchOpen.value) return
   if (viewedImage.value) return
   if (!onboarded.value || customize.value) return
   if (event.key === 'Escape') {
@@ -372,7 +448,8 @@ function keydown(event: KeyboardEvent) {
   }
   if ((event.ctrlKey || event.metaKey) && event.key === ',') {
     event.preventDefault()
-    settings.value = !settings.value
+    if (settings.value) settings.value = false
+    else openSettings()
   }
 }
 function trapFocus(event: KeyboardEvent) {
@@ -430,11 +507,79 @@ watch(currentId, async () => {
 
 <template>
   <div class="workspace" :class="{ 'sidebar-collapsed': !sidebar }">
-    <aside v-show="sidebar" class="sidebar">
-      <div class="brand" data-tauri-drag-region>
-        <div class="brand-mark" aria-hidden="true"><BrandIcon /></div>
-        <span>defrag<span class="brand-ai">ai</span></span>
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="titlebar-left" data-tauri-drag-region>
+        <nav class="topbar-navigation" aria-label="Workspace tools">
+          <button
+            class="icon-button"
+            aria-label="Toggle sidebar"
+            title="Toggle sidebar"
+            @click="sidebar = !sidebar"
+          >
+            <PanelLeftClose :size="17" /></button
+          ><button class="icon-button" aria-label="Library" title="Library" @click="openLibrary()">
+            <BookOpen :size="17" /></button
+          ><button
+            class="icon-button"
+            aria-label="Settings"
+            title="Settings · Ctrl ,"
+            @click="openSettings()"
+          >
+            <Settings2 :size="17" />
+          </button>
+        </nav>
+        <span class="titlebar-divider" /><span
+          class="titlebar-conversation"
+          data-tauri-drag-region
+          >{{ current?.title || 'New conversation' }}</span
+        >
       </div>
+      <button
+        class="global-search-launch"
+        aria-label="Global search"
+        title="Global search · Ctrl K"
+        :disabled="!onboarded || customize"
+        @click="openSearch"
+      >
+        <Search :size="14" /><span>Search anything…</span><kbd>Ctrl K</kbd>
+      </button>
+      <div class="titlebar-right" data-tauri-drag-region>
+        <button
+          class="capture-badge"
+          :class="{ active: protection.active }"
+          :title="protection.active ? 'Capture shield on' : 'Capture shield settings'"
+          @click="openSettings('window')"
+        >
+          <ShieldCheck v-if="protection.active" :size="13" /><Shield v-else :size="13" /><span>{{
+            protection.active ? 'Capture shield on' : native ? 'Shield inactive' : 'Browser preview'
+          }}</span></button
+        ><button
+          class="icon-button pin-button"
+          :class="{ active: pinned }"
+          :aria-pressed="pinned"
+          title="Always on top"
+          aria-label="Toggle always on top"
+          @click="d.togglePin()"
+        >
+          <Pin :size="15" />
+        </button>
+        <div class="window-controls">
+          <button aria-label="Minimize" @click="windowAction('minimize')">
+            <Minus :size="14" /></button
+          ><button aria-label="Maximize or restore" @click="windowAction('toggleMaximize')">
+            <Maximize2 :size="12" /></button
+          ><button
+            class="window-close"
+            aria-label="Close Defrag AI"
+            title="Close Defrag AI"
+            @click="closing = true"
+          >
+            <X :size="16" />
+          </button>
+        </div>
+      </div>
+    </header>
+    <aside v-show="sidebar" class="sidebar">
       <button class="new-chat" :disabled="busy" @click="d.newChat()">
         <Plus :size="17" /> New conversation <kbd>Ctrl N</kbd>
       </button>
@@ -466,15 +611,6 @@ watch(currentId, async () => {
         </div>
       </div>
       <div class="sidebar-bottom">
-        <button class="settings-button" @click="libraryOpen = true">
-          <BookOpen :size="16" /> Library
-          <span v-if="d.rag.status.value?.documents.length" class="library-count">{{
-            d.rag.status.value.documents.length
-          }}</span>
-        </button>
-        <button class="settings-button" @click="settings = true">
-          <Settings2 :size="16" /> Settings <kbd>Ctrl ,</kbd>
-        </button>
         <button
           class="sidebar-footer profile-button"
           aria-label="Open profile"
@@ -490,50 +626,6 @@ watch(currentId, async () => {
     </aside>
 
     <main class="main">
-      <header class="titlebar" data-tauri-drag-region>
-        <button class="icon-button" aria-label="Toggle sidebar" @click="sidebar = !sidebar">
-          <PanelLeftClose :size="18" />
-        </button>
-        <span class="titlebar-divider" />
-        <span class="titlebar-conversation" data-tauri-drag-region>{{
-          current?.title || 'New conversation'
-        }}</span>
-        <div class="titlebar-spacer" data-tauri-drag-region />
-        <button
-          class="capture-badge"
-          :class="{ active: protection.active }"
-          @click="settings = true"
-        >
-          <ShieldCheck v-if="protection.active" :size="13" /><Shield v-else :size="13" />{{
-            protection.active ? 'Capture shield on' : native ? 'Shield inactive' : 'Browser preview'
-          }}
-        </button>
-        <button
-          class="icon-button pin-button"
-          :class="{ active: pinned }"
-          :aria-pressed="pinned"
-          title="Always on top"
-          aria-label="Toggle always on top"
-          @click="d.togglePin()"
-        >
-          <Pin :size="15" />
-        </button>
-        <div class="window-controls">
-          <button aria-label="Minimize" @click="windowAction('minimize')">
-            <Minus :size="14" /></button
-          ><button aria-label="Maximize or restore" @click="windowAction('toggleMaximize')">
-            <Maximize2 :size="12" /></button
-          ><button
-            class="window-close"
-            aria-label="Close Defrag AI"
-            title="Close Defrag AI"
-            @click="closing = true"
-          >
-            <X :size="16" />
-          </button>
-        </div>
-      </header>
-
       <div v-if="!native" class="preview-banner">
         Design preview · Local AI and capture protection are available in the Windows desktop app.
       </div>
@@ -752,7 +844,7 @@ watch(currentId, async () => {
               ? 'One local model, and you’re ready to think.'
               : 'Your assistant starts with a local AI engine.'
           }}</span
-          ><button @click="settings = true">
+          ><button @click="openSettings('models')">
             {{ online ? 'Choose a model' : 'Set up' }}<ArrowUpRight :size="12" />
           </button>
         </div>
@@ -824,45 +916,31 @@ watch(currentId, async () => {
               </div>
             </div>
           </template>
-          <template #footer
-            ><div class="prompt-footer">
-              <span class="composer-label"
-                ><Fingerprint :size="12" />{{
-                  readingAttachment
-                    ? 'Reading attachment…'
-                    : webSearch
-                      ? 'Generation stays local'
-                      : 'Your thoughts stay local'
-                }}</span
+          <template #tools>
+            <div class="search-toggles">
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="librarySearch"
+                aria-label="Library search"
+                :class="{ enabled: librarySearch }"
+                :disabled="busy"
+                @click="librarySearch = !librarySearch"
               >
-              <div class="search-toggles">
-                <button
-                  type="button"
-                  role="switch"
-                  :aria-checked="librarySearch"
-                  aria-label="Library search"
-                  :class="{ enabled: librarySearch }"
-                  :disabled="busy"
-                  @click="librarySearch = !librarySearch"
-                >
-                  <BookOpen :size="12" /> Library</button
-                ><button
-                  type="button"
-                  role="switch"
-                  :aria-checked="webSearch"
-                  aria-label="Web search"
-                  :class="{ enabled: webSearch }"
-                  :disabled="busy"
-                  @click="webSearch = !webSearch"
-                >
-                  <Globe :size="12" /> Web
-                </button>
-              </div>
-              <span class="prompt-key-hint">{{
-                busy ? 'Generating locally…' : 'Shift + Enter for a new line'
-              }}</span>
-            </div></template
-          >
+                <BookOpen :size="12" /> Library</button
+              ><button
+                type="button"
+                role="switch"
+                :aria-checked="webSearch"
+                aria-label="Web search"
+                :class="{ enabled: webSearch }"
+                :disabled="busy"
+                @click="webSearch = !webSearch"
+              >
+                <Globe :size="12" /> Web
+              </button>
+            </div>
+          </template>
         </PromptBar>
         <p v-if="webSearch" class="web-disclosure">
           <Globe :size="11" /> Web search is on. Your next question’s text goes to the search
@@ -876,7 +954,9 @@ watch(currentId, async () => {
                 : busy
                   ? 'Generating on your device'
                   : ready
-                    ? 'Ready when you are'
+                    ? webSearch
+                      ? 'Generation stays local'
+                      : 'Your thoughts stay local'
                     : 'Your space. Your pace.'
             }}<span v-if="speed" class="speed">{{ speed }}</span></span
           ><span class="shortcut"
@@ -895,11 +975,28 @@ watch(currentId, async () => {
       @leave-cancelled="motion.cancel"
     >
       <div v-if="settings" class="modal-backdrop" @click.self="settings = false">
-        <SettingsPanel :state="d" @close="settings = false" @customize="openCustomization" />
+        <SettingsPanel
+          :state="d"
+          :initial-category="settingsPage"
+          :focus-id="settingsFocus"
+          @close="settings = false"
+          @customize="openCustomization"
+        />
       </div>
     </Transition>
+    <GlobalSearch
+      v-if="searchOpen"
+      :state="d"
+      @close="searchOpen = false"
+      @navigate="navigateSearch"
+    />
     <ProfileModal v-if="profileOpen" :state="d" @close="profileOpen = false" />
-    <LibraryModal v-if="libraryOpen" :state="d" @close="libraryOpen = false" />
+    <LibraryModal
+      v-if="libraryOpen"
+      :state="d"
+      :initial-document-id="libraryDocument"
+      @close="libraryOpen = false"
+    />
     <ConfirmDialog
       v-if="deleteId"
       title="Delete conversation?"

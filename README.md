@@ -6,7 +6,15 @@ The interface uses a neutral black/charcoal palette with white accents. Anime.js
 
 ![Defrag AI desktop app](docs/preview.png)
 
-The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, sidebar, and welcome screen. AI responses use a generic sparkles icon. The sidebar portrait is 35 pixels with a soft edge mask. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
+The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, and welcome screen. AI responses use a generic sparkles icon. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
+
+## Window layout and global search (0.5)
+
+The full-width topbar sits above the sidebar and holds horizontal Library and Settings buttons. The centered magnifier field opens **global search**, also available with **Ctrl K**. Search covers conversation titles, message text, saved versions, attachment text, indexed Library documents, compatible model names/IDs, memories, settings, and keyboard shortcuts. Filters narrow results; arrow keys and Enter open them. Chat matches navigate to the matching version and message. Document matches show an excerpt and open the selected document in Library. API-key searches open provider settings without searching or exposing stored credentials.
+
+Library keyword search uses a local SQLite FTS5 index, populated from existing passages on upgrade and synchronized as documents change. It supports prefix terms and a literal substring fallback, without loading a model or making a network request. The prompt keeps its attachment button, model menu, Library/Web switches, and send/stop control on one compact row below the text field.
+
+`node scripts/smoke-search.mjs` validates native layout, search navigation, document indexing/deletion, and a real reply. Run it only against a dedicated WebView profile with Qwen3 0.6B/1.7B and verified embeddings already installed. It removes its own document fixture and shuts down the test app.
 
 ## Windows setup
 

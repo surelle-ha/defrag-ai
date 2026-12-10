@@ -3,7 +3,7 @@ import { X, Upload, FileText, Trash2, RefreshCw, Database } from '@lucide/vue'
 import type { useDefrag } from '~/composables/useDefrag'
 import { DOCUMENT_ACCEPT } from '~/utils/attachments'
 import type { LibraryDocument } from '~/utils/library'
-const props = defineProps<{ state: ReturnType<typeof useDefrag> }>()
+const props = defineProps<{ state: ReturnType<typeof useDefrag>; initialDocumentId?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const r = props.state.rag
 const { status, working, activity, progress, error } = r
@@ -11,6 +11,14 @@ const fileInput = ref<HTMLInputElement>()
 const pendingDelete = ref<LibraryDocument | null>(null)
 const panel = ref<HTMLElement>()
 const filter = ref('')
+watch(
+  () => status.value?.documents,
+  (docs) => {
+    const doc = docs?.find((d) => d.id === props.initialDocumentId)
+    if (doc) filter.value = doc.name
+  },
+  { immediate: true },
+)
 function confirmDelete() {
   if (pendingDelete.value) void r.remove(pendingDelete.value.id)
   pendingDelete.value = null
@@ -112,7 +120,13 @@ onMounted(() => {
           }}</strong>
           <p>Add a document, then enable Library search beside the composer.</p>
         </div>
-        <div v-for="doc in documents" :key="doc.id" class="library-document">
+        <div
+          v-for="doc in documents"
+          :key="doc.id"
+          class="library-document"
+          :class="{ 'search-highlight': doc.id === initialDocumentId }"
+          :data-document-id="doc.id"
+        >
           <FileText :size="20" />
           <div>
             <strong>{{ doc.name }}</strong><small

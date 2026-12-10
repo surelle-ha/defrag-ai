@@ -1,6 +1,7 @@
 mod acceleration;
 mod ai;
 mod device;
+mod keyword_search;
 mod rag;
 #[cfg(windows)]
 mod taskbar;
@@ -179,6 +180,7 @@ pub fn run() {
             rag::rag_reindex,
             rag::rag_delete,
             rag::rag_search,
+            rag::rag_keyword_search,
             web::web_settings,
             web::save_web_settings,
             web::web_search,

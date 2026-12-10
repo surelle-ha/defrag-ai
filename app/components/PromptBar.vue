@@ -902,6 +902,7 @@ defineExpose({ focusInput, closeMenus })
           <HugeiconsIcon :icon="SparklesIcon as IconArray" :size="13" :stroke-width="2" />
           <span>{{ level }}</span>
         </button>
+        <slot name="tools" />
         <span class="prompt-bar__spacer" />
         <button
           v-if="hasDictate"

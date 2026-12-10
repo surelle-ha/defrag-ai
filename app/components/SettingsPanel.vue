@@ -4,7 +4,11 @@ import { Check, Download, X, Cpu, Pin, Trash2 } from '@lucide/vue'
 import type { useDefrag } from '~/composables/useDefrag'
 import { MEMORY_PROFILES, memoryBudget } from '~/utils/memory'
 import { version as appVersion } from '../../package.json'
-const props = defineProps<{ state: ReturnType<typeof useDefrag> }>()
+const props = defineProps<{
+  state: ReturnType<typeof useDefrag>
+  initialCategory?: string
+  focusId?: string
+}>()
 const emit = defineEmits<{ close: []; customize: [] }>()
 const d = props.state
 const {
@@ -32,7 +36,7 @@ const {
 const currentMemoryBudget = computed(() =>
   memoryBudget(conversationOptions.value.memoryProfile, activeModel.value?.contextSize || 8192),
 )
-const category = ref('models')
+const category = ref(props.initialCategory || 'models')
 const clearConfirmation = ref(false)
 function confirmClearHistory() {
   d.clearHistory()
@@ -97,6 +101,19 @@ function trap(event: KeyboardEvent) {
 onMounted(() =>
   nextTick(() => panel.value?.querySelector<HTMLElement>('[aria-label="Close settings"]')?.focus()),
 )
+onMounted(async () => {
+  if (!props.focusId) return
+  await nextTick()
+  const target = Array.from(
+    panel.value?.querySelectorAll<HTMLElement>('[data-search-id]') || [],
+  ).find((el) => el.dataset.searchId === props.focusId)
+  if (target) {
+    target.scrollIntoView({ block: 'center' })
+    target.classList.add('search-highlight')
+    target.querySelector<HTMLElement>('button:not(:disabled),textarea')?.focus()
+    setTimeout(() => target.classList.remove('search-highlight'), 2400)
+  }
+})
 </script>
 
 <template>
@@ -119,7 +136,7 @@ onMounted(() =>
         <BranchedMenu
           :items="items"
           :default-open="[0, 1]"
-          default-active="models"
+          :default-active="category"
           :width="190"
           :row-height="34"
           :font-size="12"
@@ -192,7 +209,12 @@ onMounted(() =>
             </button>
           </div>
           <div class="model-library">
-            <div v-for="item in filtered" :key="item.id" class="model-row">
+            <div
+              v-for="item in filtered"
+              :key="item.id"
+              class="model-row"
+              :data-search-id="item.id"
+            >
               <div class="model-info">
                 <strong
                   >{{ item.label
@@ -355,7 +377,12 @@ onMounted(() =>
               placeholder="Something you’d like me to remember…"
             /><button class="secondary-button" :disabled="!memoryDraft.trim()">Add</button>
           </form>
-          <div v-for="memory in memories" :key="memory.id" class="memory-item">
+          <div
+            v-for="memory in memories"
+            :key="memory.id"
+            :data-search-id="memory.id"
+            class="memory-item"
+          >
             <textarea
               :aria-label="`Memory ${memory.text}`"
               :value="edits[memory.id] ?? memory.text"

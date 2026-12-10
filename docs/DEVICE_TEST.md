@@ -1,4 +1,13 @@
-# Defrag AI 0.4.0 verification
+# Defrag AI 0.5.0 verification
+
+- **34 frontend unit tests**, Nuxt typecheck, production generation, and **9 Rust unit tests** passed. Formatting, Rust formatting, and Git whitespace checks passed.
+- **6 native integration checks** passed against the production Windows executable: full-width topbar and horizontal Library/Settings controls; compact prompt alignment; search navigation across saved chat versions; models, memories, API-key settings and shortcuts; indexed document passages and Library navigation; a real local response; and the smaller window with sidebar collapse.
+- The centered search field and **Ctrl K** open global search. Opening a message result selected the correct saved version and highlighted the matching message. Model and memory results focused their corresponding Settings rows.
+- SQLite FTS5 migration indexed preexisting passages in the Rust fixture. Prefix terms, multiword matching, Unicode substring fallback, updates, deletion, and repeated initialization passed. The native fixture returned its body-only keyword, page provenance, and preview; deleting it removed its search result. Keyword lookup did not start the embedding server or generate tokens.
+- The native test preserved all preexisting Library document IDs and removed only its uniquely named fixture. Test history, memories, and usage stayed in a dedicated WebView profile. No renderer errors occurred, and the test app/debugger exited before installation.
+- The Windows NSIS installer was built for **0.5.0**. Capture affinity was **0x11** during native verification. The normal user profile was relaunched after installation.
+
+## Earlier 0.4.0 verification
 
 - **30 frontend unit tests**, Nuxt typecheck, production generation, and **8 Rust unit tests** passed.
 - **6 native Vue Bits checks** passed: the real model picker moved into PromptBar; short questions displayed LatticeLoader; TextType revealed the streamed reply and flushed the final snapshot; code/Markdown remained intact; source switches and an actual attachment chooser worked; and Stop, profile editing, persistence, aggregate counts, About credits, and compact layout were exercised.
