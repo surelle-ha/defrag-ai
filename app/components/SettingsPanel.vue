@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invoke } from '@tauri-apps/api/core'
 import { Check, Download, X, Cpu, Pin, Trash2 } from '@lucide/vue'
 import type { useDefrag } from '~/composables/useDefrag'
 import { MEMORY_PROFILES, memoryBudget } from '~/utils/memory'
@@ -508,6 +509,20 @@ onMounted(() =>
             <div class="about-portrait"><BrandIcon /></div>
             <strong>Defrag AI</strong><span>Version {{ appVersion }}</span>
             <p>A local space for conversations, documents, and images.</p>
+          </div>
+          <div class="about-credits">
+            <h4>Made with Vue Bits</h4>
+            <p>
+              Thanks to Vue Bits for TextType, SpotlightCard, PromptBar, LatticeLoader, ThoughtLine,
+              SwipeToast, Stepper, and BranchedMenu. Adapted for this local workspace.
+            </p>
+            <button
+              class="secondary-button"
+              :disabled="!native"
+              @click="invoke('open_reference', { url: 'https://vue-bits.dev/' })"
+            >
+              Visit Vue Bits ↗
+            </button>
           </div>
           <h4>Host device</h4>
           <dl v-if="device" class="device-details">

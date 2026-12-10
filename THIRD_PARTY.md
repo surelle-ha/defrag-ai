@@ -1,5 +1,8 @@
 # Third-party components
 
+- **Vue Bits TextType, SpotlightCard, PromptBar, and LatticeLoader**: Vue/TypeScript component source supplied by the user from [Vue Bits](https://vue-bits.dev/). Adapted for streamed Markdown, local model selection, real attachment/search actions, profile data, reduced motion, and the charcoal theme. The About screen includes a Vue Bits acknowledgement and link.
+- **GSAP**: used by the supplied TextType component. Motion for Vue and Hugeicons are used by PromptBar. Dependency versions are recorded in `pnpm-lock.yaml`; their upstream license terms apply.
+
 - **llama.cpp**: MIT. Official CPU runtime release [b12977](https://github.com/ggml-org/llama.cpp/releases/tag/b12977), archive SHA-256 `1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8`. Its MIT license is downloaded to `src-tauri/runtime/LICENSE-llama.cpp` and included in packaged resources. The runtime archive’s `LICENSE-LLVM-OpenMP` is preserved and bundled with its OpenMP component.
 - **Qwen3 models**: Apache-2.0, originally published by [Qwen on Hugging Face](https://huggingface.co/Qwen/Qwen3-0.6B), quantized by [Bartowski](https://huggingface.co/bartowski/Qwen_Qwen3-0.6B-GGUF). Weights are downloaded separately, not included in this repository or installer. See each source model card and license. Pinned files, repository revisions, and checksums are in `models.json`.
 - **SmolLM2-360M-Instruct**: Apache-2.0. [Original model](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct), [Bartowski quantization](https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF).

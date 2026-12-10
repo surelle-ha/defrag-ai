@@ -40,6 +40,7 @@ import type { Message } from '~/utils/chat'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { readAttachment, DOCUMENT_ACCEPT, IMAGE_ACCEPT, type Attachment } from '~/utils/attachments'
 import type { Preferences } from '~/utils/preferences'
+import type { PromptBarSource } from '~/components/PromptBar.vue'
 
 const d = useDefrag()
 const motion = useMotion()
@@ -72,6 +73,7 @@ const {
 } = d
 const { librarySearch, webSearch } = d
 const libraryOpen = ref(false)
+const profileOpen = ref(false)
 const closing = ref(false)
 const quitting = ref(false)
 const deleteId = ref('')
@@ -151,7 +153,7 @@ const sidebar = ref(true)
 const copied = ref('')
 const customize = ref(false)
 const scroller = ref<HTMLElement>()
-const input = ref<HTMLTextAreaElement>()
+const input = ref<{ focusInput: () => void }>()
 const documentInput = ref<HTMLInputElement>()
 const imageInput = ref<HTMLInputElement>()
 const attachments = ref<Attachment[]>([])
@@ -161,6 +163,53 @@ function openImage(attachment: Attachment) {
   if (attachment.kind === 'image' && attachment.dataUrl?.startsWith('data:image/'))
     viewedImage.value = { src: attachment.dataUrl, name: attachment.name }
 }
+const promptModels = computed(() =>
+  library.value
+    .filter((m) => models.value.some((installed) => installed.name === m.id))
+    .map((m) => ({ key: m.id, name: m.label })),
+)
+const promptSources = computed<PromptBarSource[]>(() => [
+  ...(ready.value && activeModel.value?.documents
+    ? [
+        {
+          key: 'document',
+          name: 'Attach document',
+          description: 'PDF, DOCX, or text',
+          icon: Paperclip,
+        },
+      ]
+    : []),
+  ...(ready.value && activeModel.value?.images
+    ? [{ key: 'image', name: 'Attach image', description: 'PNG, JPEG, or WebP', icon: ImageIcon }]
+    : []),
+  {
+    key: 'library',
+    name: 'Library search',
+    description: librarySearch.value ? 'On · search local documents' : 'Off · use local documents',
+    icon: BookOpen,
+  },
+  {
+    key: 'web',
+    name: 'Web search',
+    description: webSearch.value ? 'On · question text goes online' : 'Off · use search results',
+    icon: Globe,
+  },
+  {
+    key: 'models',
+    name: 'Manage models',
+    description: 'Download or manage local models',
+    icon: Cpu,
+  },
+])
+function selectPromptSource(key: string) {
+  if (busy.value) return
+  if (key === 'document') documentInput.value?.click()
+  else if (key === 'image') imageInput.value?.click()
+  else if (key === 'library') librarySearch.value = !librarySearch.value
+  else if (key === 'web') webSearch.value = !webSearch.value
+  else if (key === 'models') settings.value = true
+}
+
 const prompts = [
   {
     icon: Feather,
@@ -217,10 +266,11 @@ async function finishOnboarding(
     if (install) await d.download(chosenModel)
   }
   await nextTick()
-  input.value?.focus()
+  input.value?.focusInput()
 }
 
-async function send() {
+async function send(value?: string) {
+  if (value !== undefined) draft.value = value
   const text =
     draft.value.trim() ||
     (attachments.value.some((a) => a.kind === 'image')
@@ -237,7 +287,7 @@ async function send() {
   }
   await task
   await nextTick()
-  input.value?.focus()
+  input.value?.focusInput()
 }
 async function attach(event: Event, kind: Attachment['kind']) {
   const target = event.target as HTMLInputElement
@@ -272,7 +322,7 @@ watch(model, () => {
 })
 function choosePrompt(prompt: string) {
   draft.value = prompt
-  input.value?.focus()
+  input.value?.focusInput()
 }
 function onEnter(event: KeyboardEvent) {
   if (!event.shiftKey && !event.isComposing) {
@@ -305,18 +355,20 @@ function keydown(event: KeyboardEvent) {
   if (viewedImage.value) return
   if (!onboarded.value || customize.value) return
   if (event.key === 'Escape') {
+    if (profileOpen.value) return
     if (menu.value) {
       menu.value = null
       return
     }
-    if (closing.value || deleteId.value || libraryOpen.value || editing.value) return
+    if (closing.value || deleteId.value || libraryOpen.value || profileOpen.value || editing.value)
+      return
     if (settings.value) settings.value = false
     else void windowAction('hide')
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
     event.preventDefault()
     d.newChat()
-    input.value?.focus()
+    input.value?.focusInput()
   }
   if ((event.ctrlKey || event.metaKey) && event.key === ',') {
     event.preventDefault()
@@ -346,7 +398,7 @@ onMounted(() => {
     }).then((fn) => {
       closeListener = fn
     })
-  input.value?.focus()
+  input.value?.focusInput()
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', keydown)
@@ -423,10 +475,17 @@ watch(currentId, async () => {
         <button class="settings-button" @click="settings = true">
           <Settings2 :size="16" /> Settings <kbd>Ctrl ,</kbd>
         </button>
-        <div class="sidebar-footer">
+        <button
+          class="sidebar-footer profile-button"
+          aria-label="Open profile"
+          @click="profileOpen = true"
+        >
           <div class="avatar">{{ (preferences.userName || 'D').charAt(0).toUpperCase() }}</div>
-          <span>Your personal workspace<small>Room to think, just for you.</small></span>
-        </div>
+          <span
+            >{{ preferences.userName || 'Your personal workspace'
+            }}<small>Profile, usage &amp; impact</small></span
+          >
+        </button>
       </div>
     </aside>
 
@@ -436,9 +495,9 @@ watch(currentId, async () => {
           <PanelLeftClose :size="18" />
         </button>
         <span class="titlebar-divider" />
-        <button class="model-picker" @click="settings = true">
-          {{ modelLabel }}<ChevronDown :size="13" />
-        </button>
+        <span class="titlebar-conversation" data-tauri-drag-region>{{
+          current?.title || 'New conversation'
+        }}</span>
         <div class="titlebar-spacer" data-tauri-drag-region />
         <button
           class="capture-badge"
@@ -602,27 +661,23 @@ watch(currentId, async () => {
                 </div>
               </div>
               <template v-else>
-                <ThoughtLine
+                <GenerationStatus
                   v-if="message.state === 'streaming' || message.thoughtSeconds != null"
-                  class="conversation-thought"
                   :working="message.state === 'streaming' && !message.content"
+                  :variant="message.loader"
                   :label="thinkingLabel"
-                  :done-label="
-                    message.state === 'error'
-                      ? 'Interrupted after'
-                      : message.state === 'stopped'
-                        ? 'Stopped after'
-                        : 'Prepared in'
-                  "
+                  :state="message.state"
                   :elapsed="message.thoughtSeconds"
-                  :font-size="13"
-                  :collapsible="false"
-                  color="#a8a8a8"
+                  :seed="message.id"
                   @settle="(seconds: number) => (message.thoughtSeconds ??= seconds)"
                 />
-                <MarkdownMessage v-if="message.content" :content="message.content" />
+                <MarkdownMessage
+                  v-if="message.content"
+                  :content="message.content"
+                  :streaming="message.state === 'streaming'"
+                />
                 <SourceCards v-if="message.sources?.length" :sources="message.sources" />
-                <div v-else-if="message.state !== 'streaming'" class="message-empty">
+                <div v-if="!message.content && message.state !== 'streaming'" class="message-empty">
                   {{
                     message.state === 'error'
                       ? 'Couldn’t finish this response.'
@@ -701,75 +756,76 @@ watch(currentId, async () => {
             {{ online ? 'Choose a model' : 'Set up' }}<ArrowUpRight :size="12" />
           </button>
         </div>
-        <form class="composer" @submit.prevent="send">
-          <div v-if="attachments.length" class="attachment-list">
-            <div v-for="attachment in attachments" :key="attachment.id" class="attachment-chip">
-              <ImageIcon v-if="attachment.kind === 'image'" :size="14" /><Paperclip
-                v-else
-                :size="14"
-              /><button
-                v-if="attachment.kind === 'image'"
-                type="button"
-                :aria-label="`View image ${attachment.name}`"
-                @click="openImage(attachment)"
-              >
-                {{ attachment.name }}</button
-              ><span v-else>{{ attachment.name }}</span
-              ><button
-                type="button"
-                :aria-label="`Remove ${attachment.name}`"
-                @click="attachments = attachments.filter((a) => a.id !== attachment.id)"
-              >
-                <X :size="13" />
-              </button>
+        <input
+          ref="documentInput"
+          type="file"
+          class="sr-only"
+          :accept="DOCUMENT_ACCEPT"
+          aria-label="Document file"
+          @change="attach($event, 'document')"
+        />
+        <input
+          ref="imageInput"
+          type="file"
+          class="sr-only"
+          :accept="IMAGE_ACCEPT"
+          aria-label="Image file"
+          @change="attach($event, 'image')"
+        />
+        <PromptBar
+          ref="input"
+          v-model="draft"
+          :models="promptModels"
+          :selected-model="model"
+          :sources="promptSources"
+          :efforts="[]"
+          source-actions
+          :busy="busy"
+          :sending-disabled="readingAttachment"
+          :has-attachments="!!attachments.length"
+          input-label="Message Defrag AI"
+          placeholder="What’s on your mind?"
+          background="#242424"
+          menu-background="#303030"
+          color="#e5e5e5"
+          spark-color="#ddd"
+          :width="760"
+          :radius="15"
+          @send="send"
+          @stop="d.stop()"
+          @model-change="
+            (key: string) => {
+              if (!busy) model = key
+            }
+          "
+          @source-select="selectPromptSource"
+        >
+          <template #attachments>
+            <div v-if="attachments.length" class="attachment-list">
+              <div v-for="attachment in attachments" :key="attachment.id" class="attachment-chip">
+                <ImageIcon v-if="attachment.kind === 'image'" :size="14" /><Paperclip
+                  v-else
+                  :size="14"
+                /><button
+                  v-if="attachment.kind === 'image'"
+                  type="button"
+                  :aria-label="`View image ${attachment.name}`"
+                  @click="openImage(attachment)"
+                >
+                  {{ attachment.name }}</button
+                ><span v-else>{{ attachment.name }}</span
+                ><button
+                  type="button"
+                  :aria-label="`Remove ${attachment.name}`"
+                  @click="attachments = attachments.filter((a) => a.id !== attachment.id)"
+                >
+                  <X :size="13" />
+                </button>
+              </div>
             </div>
-          </div>
-          <label class="sr-only" for="prompt">Message Defrag AI</label
-          ><textarea
-            id="prompt"
-            ref="input"
-            v-model="draft"
-            maxlength="100000"
-            rows="2"
-            placeholder="What’s on your mind?"
-            @keydown.enter="onEnter"
-          />
-          <div class="composer-bottom">
-            <div class="composer-attachments">
-              <template v-if="ready && activeModel?.documents"
-                ><input
-                  ref="documentInput"
-                  type="file"
-                  class="sr-only"
-                  :accept="DOCUMENT_ACCEPT"
-                  aria-label="Document file"
-                  @change="attach($event, 'document')" /><button
-                  type="button"
-                  class="icon-button"
-                  aria-label="Attach document"
-                  title="Attach PDF, DOCX, or text"
-                  :disabled="busy || readingAttachment"
-                  @click="documentInput?.click()"
-                >
-                  <Paperclip :size="16" /></button
-              ></template>
-              <template v-if="ready && activeModel?.images"
-                ><input
-                  ref="imageInput"
-                  type="file"
-                  class="sr-only"
-                  :accept="IMAGE_ACCEPT"
-                  aria-label="Image file"
-                  @change="attach($event, 'image')" /><button
-                  type="button"
-                  class="icon-button"
-                  aria-label="Attach image"
-                  title="Attach an image"
-                  :disabled="busy || readingAttachment"
-                  @click="imageInput?.click()"
-                >
-                  <ImageIcon :size="16" /></button
-              ></template>
+          </template>
+          <template #footer
+            ><div class="prompt-footer">
               <span class="composer-label"
                 ><Fingerprint :size="12" />{{
                   readingAttachment
@@ -779,59 +835,35 @@ watch(currentId, async () => {
                       : 'Your thoughts stay local'
                 }}</span
               >
-            </div>
-            <div class="search-toggles">
-              <button
-                type="button"
-                role="switch"
-                :aria-checked="librarySearch"
-                aria-label="Library search"
-                :class="{ enabled: librarySearch }"
-                :disabled="busy"
-                title="Include relevant passages from your local Library"
-                @click="librarySearch = !librarySearch"
-              >
-                <BookOpen :size="13" /> Library</button
-              ><button
-                type="button"
-                role="switch"
-                :aria-checked="webSearch"
-                aria-label="Web search"
-                :class="{ enabled: webSearch }"
-                :disabled="busy"
-                title="Send the text of your latest question to your configured search provider"
-                @click="webSearch = !webSearch"
-              >
-                <Globe :size="13" /> Web
-              </button>
-            </div>
-            <div class="composer-actions">
-              <span>{{
-                memorySaving
-                  ? 'Saving useful memories…'
-                  : busy
-                    ? 'Thinking locally'
-                    : 'Shift + Enter for a new line'
-              }}</span><button
-                v-if="busy"
-                type="button"
-                class="send-button stop-button"
-                aria-label="Stop response"
-                @click="d.stop()"
-              >
-                <Square :size="14" fill="currentColor" /></button
-              ><button
-                v-else
-                type="submit"
-                class="send-button"
-                :disabled="(!draft.trim() && !attachments.length) || readingAttachment"
-                aria-label="Send message"
-              >
-                <ArrowUp :size="19" />
-              </button>
-            </div>
-          </div>
-        </form>
+              <div class="search-toggles">
+                <button
+                  type="button"
+                  role="switch"
+                  :aria-checked="librarySearch"
+                  aria-label="Library search"
+                  :class="{ enabled: librarySearch }"
+                  :disabled="busy"
+                  @click="librarySearch = !librarySearch"
+                >
+                  <BookOpen :size="12" /> Library</button
+                ><button
+                  type="button"
+                  role="switch"
+                  :aria-checked="webSearch"
+                  aria-label="Web search"
+                  :class="{ enabled: webSearch }"
+                  :disabled="busy"
+                  @click="webSearch = !webSearch"
+                >
+                  <Globe :size="12" /> Web
+                </button>
+              </div>
+              <span class="prompt-key-hint">{{
+                busy ? 'Generating locally…' : 'Shift + Enter for a new line'
+              }}</span>
+            </div></template
+          >
+        </PromptBar>
         <p v-if="webSearch" class="web-disclosure">
           <Globe :size="11" /> Web search is on. Your next question’s text goes to the search
           provider; generation stays local.
@@ -866,6 +898,7 @@ watch(currentId, async () => {
         <SettingsPanel :state="d" @close="settings = false" @customize="openCustomization" />
       </div>
     </Transition>
+    <ProfileModal v-if="profileOpen" :state="d" @close="profileOpen = false" />
     <LibraryModal v-if="libraryOpen" :state="d" @close="libraryOpen = false" />
     <ConfirmDialog
       v-if="deleteId"

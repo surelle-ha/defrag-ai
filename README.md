@@ -49,6 +49,28 @@ The model catalog contains fourteen text models and one small vision model. Use 
 
 The setup script accepts any ID above with `-Model`. Model source repositories, immutable revisions, filenames, sizes, SHA-256 hashes, and UI descriptions share one catalog in `models.json`. The original entries use Bartowski GGUF quantizations; additional entries use the publishers listed in the catalog. Downloads are public and ungated; each model retains its upstream license (see `THIRD_PARTY.md`). Inference starts automatically on the first message, so that message can take a little longer. Only one model is loaded at a time.
 
+## Vue Bits interface and Profile (0.4)
+
+AI replies use the supplied **TextType** component with a streaming mode: incoming text is progressively revealed without restarting the sentence, inventing typos, or looping a reply. A render slot preserves sanitized Markdown, highlighted code, math, and code-copy controls. Completed/restored replies appear immediately; stop/final snapshots flush pending text. Reduced-motion preferences remove the reveal delay and moving cursor.
+
+The supplied **PromptBar** replaces the composer. Its model menu lists actual installed local models; the topbar displays the conversation title. The plus menu connects to document/image attachment actions supported by the active model, Library search, web search, and model management. Existing source switches and the online-query disclosure remain visible. Unsupported demo connectors, dictation, and reasoning-effort controls are not presented. Empty/invalid submissions retain their drafts, and the arrow morphs into a stop control during generation.
+
+Short plain questions (up to 160 characters) use **LatticeLoader**. Other requests choose between LatticeLoader and the existing ThoughtLine once per message, using the random message ID for a stable selection. The preparation timer settles when the first answer arrives, and the chosen loader is retained with saved chat versions. Animations respect reduced motion and use the charcoal palette.
+
+Click the sidebar footer to open **Profile**. SpotlightCard surfaces show the user name, assistant alias, lifetime chats, messages, assistant replies, runtime-generated tokens, conversations currently available, saved memories, downloaded models, and Library document count. Names can be edited in place. About credits Vue Bits and links to its website.
+
+### Usage accounting
+
+`usage.sqlite` records IDs, role counts, request kinds, reported prompt/completion token counts, runtime seconds, and completion status. It does not store prompts or replies. Available saved history is backfilled by ID; duplicate imports/reloads do not inflate counts. Aggregate counts survive conversation deletion and history being disabled. Older deleted chats and older token totals cannot be reconstructed. Requests stopped before a final runtime usage frame are marked as unreported instead of estimating tokens from character counts. Internal memory/compaction tokens and runtime are included. An explicitly selected `WEBVIEW2_USER_DATA_FOLDER` receives a separate usage database, allowing test profiles to remain isolated.
+
+### Impact is an editable scenario
+
+Profile labels its comparison **ESTIMATE**. Local energy is recorded runtime seconds × assumed device watts ÷ 3,600, in Wh. Cloud energy is tracked reply requests × assumed Wh/request. Each is multiplied by its electricity intensity in g CO₂e/kWh ÷ 1,000. Avoided emissions are cloud minus local; negative results are shown when the local estimate is higher.
+
+Defaults of **45 W** and **400 g CO₂e/kWh** are editable assumptions, not measured power or grid readings. The **0.33 Wh/request** cloud default uses the July 2026 median reported by [OpenAI](https://openai.com/index/how-much-water-and-electricity-does-ai-use/). This is a comparison scenario, not a like-for-like measurement: cloud and local models, query sizes, hardware, and electricity supplies differ. Document indexing, downloads, idle time, unrecorded work, training, and hardware manufacturing are excluded. The Profile methodology panel exposes the formulas, assumptions, source, and reset control.
+
+Run `node scripts/smoke-vuebits.mjs` only against a dedicated WebView test profile with installed Qwen3 0.6B/1.7B models and a local debugging port. It seeds test history, validates native interactions and usage accounting, then shuts down that test app. Test usage stays with that profile.
+
 ## First-open customization
 
 The three-step welcome asks for an assistant alias (default Defrag AI), your optional name, what you mainly use the assistant for, how much detail you prefer, which model to use, and whether to remember conversations. Usage and answer-style choices become system instructions for subsequent requests. Choosing an uninstalled model can start its download on completion; progress and cancellation remain in Settings. Preferences are saved locally, separately from chat history, only when you complete setup. Settings → Customize reopens the same questions.

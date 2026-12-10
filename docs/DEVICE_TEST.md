@@ -1,4 +1,13 @@
-# Defrag AI 0.3.0 verification
+# Defrag AI 0.4.0 verification
+
+- **30 frontend unit tests**, Nuxt typecheck, production generation, and **8 Rust unit tests** passed.
+- **6 native Vue Bits checks** passed: the real model picker moved into PromptBar; short questions displayed LatticeLoader; TextType revealed the streamed reply and flushed the final snapshot; code/Markdown remained intact; source switches and an actual attachment chooser worked; and Stop, profile editing, persistence, aggregate counts, About credits, and compact layout were exercised.
+- The first fixture reply reported **11 completion tokens and 143 prompt tokens** directly from llama.cpp. Reloads and usage refreshes did not duplicate them. Deleting the fixture chat preserved aggregate counts. An interrupted request was marked as missing final token telemetry instead of estimating it from text length.
+- A zero-cloud-energy scenario produced a negative avoided-CO₂e result and displayed the higher-local-impact explanation. Inputs, reset controls, formulas, and the cloud baseline source are visible in Profile. These are estimates, not metered energy or measured carbon savings.
+- The dedicated test WebView profile received its own `usage.sqlite`; the normal user usage database was absent before the final normal-profile launch. Fixture activity did not pollute normal-profile statistics. The test app was shut down before detaching the debugger.
+- Browser layout checks covered the charcoal SpotlightCard profile, composer, code-copy controls, credit text, and reduced-motion layout at 1120×780 and 760×560.
+
+## Earlier 0.3.0 verification
 
 Built and installed the Windows NSIS package and relaunched the normal user profile. Native tests used separate WebView profiles; test document cleanup targeted only the fixture IDs. Existing Library documents were retained. Test profiles and raw retrieval results stay in gitignored `work/`.
 

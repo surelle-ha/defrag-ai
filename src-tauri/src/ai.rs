@@ -504,11 +504,15 @@ pub struct ChatResult {
 #[tauri::command]
 pub async fn chat(
     state: State<'_, Inference>,
+    usage: State<'_, crate::usage::Usage>,
     request_id: String,
     model: String,
     messages: Vec<Message>,
     on_event: Channel<Value>,
     mode: Option<String>,
+    conversation_id: Option<String>,
+    user_message_id: Option<String>,
+    assistant_message_id: Option<String>,
 ) -> Result<ChatResult, String> {
     let memory = mode.as_deref() == Some("memory");
     let compact = match mode.as_deref() {
@@ -536,8 +540,16 @@ pub async fn chat(
     let model = model_entry(&model)?;
     validate_messages(&messages, &model)?;
     let cancel = state.register(&request_id)?;
+    let started = std::time::Instant::now();
+    if !compact {
+        if let Some(chat) = &conversation_id {
+            let _ = usage.track(chat, user_message_id.as_deref(), None);
+        }
+    }
     let mut answer = String::new();
     let mut tokens_per_second = None;
+    let mut prompt_tokens = None;
+    let mut generated_tokens = None;
     let result: Result<(), String> = async {
         on_event.send(json!({"status":"Loading local model…"})).map_err(|e| e.to_string())?;
         let (url, key) = state.ensure_engine(&model, &cancel).await?;
@@ -567,6 +579,8 @@ pub async fn chat(
             for line in parser.push(&chunk.map_err(|e| e.to_string())?)? {
                 if line == "[DONE]" { done = true; break; }
                 let value: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+                if let Some(count)=value["usage"]["completion_tokens"].as_u64().or_else(||value["timings"]["predicted_n"].as_u64()){generated_tokens=Some(count);}
+                if let Some(count)=value["usage"]["prompt_tokens"].as_u64().or_else(||value["timings"]["prompt_n"].as_u64()){prompt_tokens=Some(count);}
                 if let Some(rate) = value["timings"]["predicted_per_second"].as_f64() { tokens_per_second = Some(rate); }
                 if let Some(error) = value.get("error") { return Err(error.to_string()); }
                 let content = value["choices"][0]["delta"]["content"].as_str().unwrap_or_default();
@@ -587,6 +601,25 @@ pub async fn chat(
     }.await;
     state.tasks.lock().unwrap().remove(&request_id);
     let stopped = cancel.is_cancelled();
+    let _ = usage.record(crate::usage::Record {
+        id: &request_id,
+        kind: if memory {
+            "memory"
+        } else if compact {
+            "compact"
+        } else {
+            "reply"
+        },
+        prompt: prompt_tokens,
+        generated: generated_tokens,
+        seconds: started.elapsed().as_secs_f64(),
+        completed: result.is_ok() && !stopped,
+    });
+    if !compact && !answer.is_empty() {
+        if let Some(chat) = &conversation_id {
+            let _ = usage.track(chat, None, assistant_message_id.as_deref());
+        }
+    }
     if !stopped {
         result?;
     }

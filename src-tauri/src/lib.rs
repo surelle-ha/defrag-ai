@@ -4,6 +4,7 @@ mod device;
 mod rag;
 #[cfg(windows)]
 mod taskbar;
+mod usage;
 mod web;
 use serde::Serialize;
 use std::sync::Mutex;
@@ -109,6 +110,7 @@ pub fn run() {
             app.manage(ai::Inference::new(app.handle())?);
             app.manage(rag::Rag::new(app.handle())?);
             app.manage(web::WebSearch::new(app.handle())?);
+            app.manage(usage::Usage::new(app.handle())?);
             let window = app
                 .get_webview_window("main")
                 .ok_or("Main window missing")?;
@@ -169,6 +171,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             quit_app,
+            usage::usage_status,
+            usage::sync_usage,
             rag::rag_status,
             rag::rag_setup,
             rag::rag_import,

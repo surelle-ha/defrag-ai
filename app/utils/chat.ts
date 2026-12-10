@@ -13,6 +13,7 @@ export type Message = {
   thoughtSeconds?: number
   attachments?: Attachment[]
   sources?: Source[]
+  loader?: 'lattice' | 'thought'
 }
 export type Conversation = {
   id: string

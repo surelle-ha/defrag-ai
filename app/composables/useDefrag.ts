@@ -1,5 +1,6 @@
 import { forkConversation, saveBranch, selectBranch } from '~/utils/versions'
 import { sourceContext, type Source } from '~/utils/sources'
+import { chooseLoader } from '~/utils/generation'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import type { Conversation } from '~/utils/chat'
 import {
@@ -47,6 +48,7 @@ type Frame = {
 }
 
 export function useDefrag() {
+  const usage = useUsage()
   const rag = useRag(notify)
   const librarySearch = ref(false)
   const webSearch = ref(false)
@@ -345,13 +347,7 @@ export function useDefrag() {
     const plan = conversationOptions.value.autoCompact
       ? compactionPlan(conversation, userMessage, contextSize)
       : null
-    conversation.messages.push({
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: text.trim(),
-      state: 'complete',
-      attachments,
-    })
+    conversation.messages.push(userMessage)
     if (conversation.messages.length === 1) conversation.title = conversationTitle(text)
     const assistantId = crypto.randomUUID()
     conversation.messages.push({
@@ -359,6 +355,7 @@ export function useDefrag() {
       role: 'assistant',
       content: '',
       state: 'streaming',
+      loader: chooseLoader(text, attachments.length > 0, assistantId),
     })
     const assistant = () => conversation.messages.find((m) => m.id === assistantId)!
     busy.value = true
@@ -479,6 +476,9 @@ export function useDefrag() {
         tokens_per_second?: number
       }>('chat', {
         requestId: id,
+        conversationId: conversation.id,
+        userMessageId: userMessage.id,
+        assistantMessageId: assistantId,
         model: model.value,
         messages: context,
         onEvent: channel,
@@ -548,6 +548,7 @@ export function useDefrag() {
     } finally {
       chatRequest = ''
       saveBranch(conversation)
+      void usage.sync([conversation])
       busy.value = false
       memorySaving.value = false
     }
@@ -699,6 +700,7 @@ export function useDefrag() {
       error.value = 'Local storage is unavailable. This session will stay in memory.'
     }
     currentId.value = conversations.value[0]?.id || ''
+    void usage.sync(conversations.value)
     if (!currentId.value) newChat()
     if (native.value) {
       try {
@@ -758,6 +760,7 @@ export function useDefrag() {
   })
 
   return {
+    usage,
     rag,
     librarySearch,
     webSearch,
