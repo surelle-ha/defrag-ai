@@ -10,7 +10,7 @@ function Get-Sha256([string]$Path) {
 }
 function Expand-RuntimeArchive([string]$ArchivePath, [string]$Destination) {
     # Avoid loading a PowerShell 7 Archive module into Windows PowerShell 5.1.
-    [void][Reflection.Assembly]::Load('System.IO.Compression.FileSystem')
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     $root = [IO.Path]::GetFullPath($Destination)
     $prefix = $root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     $zip = [IO.Compression.ZipFile]::OpenRead($ArchivePath)

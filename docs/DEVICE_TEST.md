@@ -1,44 +1,38 @@
-# Device verification — 10 December 2026
+# Defrag AI 0.2.0 verification — 10 December 2026
 
-The updated app was built, installed, and tested on this device. The six text models and the new SmolVLM 256M vision model (including its adapter) are downloaded and verified, approximately 6.11 GB in total. Test browser profiles were isolated from normal app preferences, history, and memories.
+The previous updates were pushed to `main` as `9c7246d` before work on this release began.
 
-## Device classification
+## Device and checks
 
-Windows 11 Pro, AMD Ryzen 5 8500G (12 logical threads), approximately 16 GB physical RAM, Windows x64 with AVX2. The app classifies this host as **Balanced**. All seven catalog models meet its CPU and total-RAM requirements and fit the available model storage. The runtime remains CPU-based; the RTX 5060 is not used for inference.
+Windows 11 Pro, Ryzen 5 8500G (12 logical threads), approximately 16 GB RAM, Windows x64/AVX2. Classification: Balanced. Seven models remain installed with their verified files. Processing is CPU-based.
 
-Compatibility uses catalog RAM estimates, CPU/platform support, and remaining download storage with a reserve. Available RAM is checked again before loading. Lower-RAM threshold behavior and attachment validation have Rust unit coverage. These rules are eligibility estimates, not a benchmark or a guarantee under arbitrary background load.
+- Frontend unit tests: **18 passed**.
+- Rust unit tests: **5 passed**.
+- Type check, frontend generation, Rust formatting, Prettier, and Git whitespace checks: passed.
+- Native options suite: **5 checks passed** in the dedicated development profile.
+- Native existing-feature suite: **5 checks passed**, including local TXT/PDF/DOCX reading, memory editing, and real vision inference.
+- Windows release executable and NSIS installer build: passed.
 
-## Automated checks
+## New behavior verified
 
-- Frontend unit tests: **11 passed**, covering history, preferences, memory ordering/budgets, explicit remember requests, context trimming, document/image context, and image data exclusion from saved history.
-- Rust unit tests: **5 passed**, covering host memory thresholds, catalog/adapter metadata, attachment capability and URL validation, SSE parsing, and checksums.
-- Type check, frontend generation, Rust formatting, Prettier, frozen-lockfile installation, and Git whitespace checks: passed.
-- Windows release build and NSIS installation: passed.
-- The actual Husky `commit-msg` hook accepted `feat: test commit hook` and rejected `bad commit`, without creating a commit.
-- Installed-app regression suite: **16 checks passed**, including all six text models, conversation context, stopping generation, onboarding/preferences, swipe notifications, native window controls, memory-only history, and renderer errors.
-- Installed-app feature suite: **5 checks passed**, with no renderer errors.
+- The sidebar title and Beta badge have the same vertical center as the model picker, including with an open modal.
+- Free/total storage appears below active model selection. About displays version 0.2.0 and the detected host details.
+- Auto-save and the Expanded memory profile survive reload. “My name is Willow.” saves without a remember command; a new chat recalls Willow. With cross-chat memory disabled, “My name is Juniper.” does not overwrite the saved name.
+- Long seeded history is summarized locally. The summary preserved the project codename ORCHID, a follow-up retrieved it, and all 14 original/current messages remained visible. Disabling compaction caused a full conversation to request compaction or a new chat.
+- Pending and sent image attachments open in the viewer. Zoom, Escape, the close button, and keyboard focus restoration passed.
+- No renderer errors occurred in these native suites.
 
-## Feature evidence
+## CI and setup
 
-- Settings uses the supplied Vue Bits BranchedMenu. Models, preferences, memories, window/capture, and conversation controls occupy separate categories. The titlebar is 44 pixels tall; modal hit testing confirms the native maximize control remains unobstructed. Sidebar width is 202 pixels.
-- Model rows show Documents/Images capabilities and can filter to image-capable models only. Image attachment controls are absent for text models; document controls are absent for the dedicated vision model. The removed runtime banner and model-service branding are absent from the dialog text.
-- TXT, PDF, and DOCX fixtures were uploaded through the UI. Qwen 3 1.7B correctly identified SILVER, ORCHID, and MAPLE from the three files. A malformed PDF was rejected, followed by successful valid uploads.
-- An explicit remember request stored a name, which survived a reload. Editing it to Sky, pinning it, and asking in a fresh chat produced “Your name is Sky.” Clearing all memories removed the saved entries. The normal user's data was not reset.
-- A locally uploaded blue image was normalized to JPEG and sent through the installed vision runtime with its verified adapter. The answer identified blue. This is an integration sanity check, not an image-understanding benchmark; a tiny vision model can still add incorrect details.
-- The packaged PDF worker, document parser, image preview, and native inference worked under the release CSP with the development server stopped.
+The initial GitHub run passed frontend checks but exposed PowerShell module incompatibilities on the hosted Windows runner. Runtime setup now verifies SHA-256 using .NET and extracts ZIP entries using framework-compatible APIs with a destination-path guard. Extraction and retry were tested under both Windows PowerShell 5.1 and PowerShell 7 against the pinned official archive. Workflow actions have been updated to Node 24-compatible versions. GitHub run results are available in the repository's Actions tab.
 
-## Build and CI
+The device has Node 24.13.1, below Nuxt's declared 24.15.0 minimum; local checks passed. CI uses supported Node 24.15.0 and pnpm 12.25.1.
 
-The GitHub workflow runs frontend formatting/type checks/tests/generation, pull-request commit linting, Windows Rust tests, and Windows installer builds. It uploads the installer as an artifact. The workflow has been added to the local working tree; GitHub execution requires pushing these changes. No remote CI run is claimed.
+## Evidence and installation
 
-The device has Node 24.13.1, below Nuxt's declared 24.15.0 minimum; all local checks passed. CI is configured for supported Node 24.15.0. pnpm 12.25.1 and Rust 1.93.1 were used locally.
+- Options evidence: `work/options-smoke/results.json`, `compaction.json`, and screenshots.
+- Existing-feature evidence: `work/features-smoke/results.json` and screenshots.
+- Installer: `src-tauri/target/release/bundle/nsis/Defrag AI_0.2.0_x64-setup.exe`.
+- Installed app: `%LOCALAPPDATA%\Defrag AI\defrag-ai.exe`.
 
-## Files and installation
-
-- Installed application: `C:\Users\Harold Eustaquio\AppData\Local\Defrag AI\defrag-ai.exe`.
-- Installer: `src-tauri/target/release/bundle/nsis/Defrag AI_0.1.1_x64-setup.exe`.
-- Regression evidence: `work/release-features-base/results.json`, model responses, and screenshots.
-- Feature evidence: `work/release-features/results.json`, document/memory/vision responses, and screenshots.
-- Source workflow: `.github/workflows/ci.yml`; commit policy: `commitlint.config.js` and `.husky/commit-msg`.
-
-After verification, test app processes and remote debugging are closed. The updated installed app is reopened with its normal browser profile. Saved user preferences and history are preserved.
+Tests use dedicated browser storage, keeping normal app history, preferences, and memories separate. Tiny-model answers and continuity notes can be incomplete or inaccurate; these checks verify integration rather than general model quality.

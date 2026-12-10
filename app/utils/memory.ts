@@ -7,6 +7,48 @@ export type Memory = {
 }
 export const MEMORY_LIMIT = 50
 export const MEMORY_TEXT_LIMIT = 240
+export const MEMORY_PROFILES = {
+  compact: { label: 'Compact', tokens: 128, contextShare: 0.05 },
+  balanced: { label: 'Balanced', tokens: 512, contextShare: 0.1 },
+  expanded: { label: 'Expanded', tokens: 1536, contextShare: 0.2 },
+} as const
+export type MemoryProfile = keyof typeof MEMORY_PROFILES
+export function memoryBudget(profile: MemoryProfile, contextSize: number) {
+  const value = MEMORY_PROFILES[profile]
+  return Math.min(value.tokens, Math.floor(contextSize * value.contextShare))
+}
+
+export function automaticMemories(text: string): string[] {
+  // Capture only first-person facts, never questions, quoted documents, or model replies.
+  if (
+    text.includes('?') ||
+    /\b(?:if|imagine|pretend|suppose|example|roleplay)\b/i.test(text) ||
+    /["“”`]/.test(text)
+  )
+    return []
+  const facts: string[] = []
+  for (const sentence of text.split(/[.!\n]+/)) {
+    const value = sentence.trim()
+    if (!value || value.length > MEMORY_TEXT_LIMIT - 1) continue
+    if (/\b(?:password|secret|token|api[- ]?key|credit card|ssn|diagnos|medical)\b/i.test(value))
+      continue
+    if (
+      /^(?:my name is |call me |I (?:live in|am based in|work as|prefer) |I'm based in )\S/i.test(
+        value,
+      )
+    ) {
+      facts.push(`${value}.`)
+    }
+  }
+  return facts.slice(0, 3)
+}
+
+export function memoryIdentity(text: string) {
+  if (/^(?:my name is|call me)\s/i.test(text)) return 'name'
+  if (/^(?:I live in|I am based in|I'm based in)\s/i.test(text)) return 'location'
+  if (/^I work as\s/i.test(text)) return 'work'
+  return null
+}
 
 export function readMemories(value: string | null): Memory[] {
   try {
@@ -43,7 +85,7 @@ export function memoryContext(memories: Memory[], budget: number) {
   const selected: Memory[] = []
   let used = 0
   for (const memory of ordered) {
-    const cost = new TextEncoder().encode(memory.text).length + 4
+    const cost = Math.ceil(new TextEncoder().encode(memory.text).length / 3) + 4
     if (used + cost > budget) continue
     used += cost
     selected.push(memory)

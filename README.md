@@ -72,9 +72,22 @@ The document button appears only for a selected, installed document-capable mode
 
 ## Persistent memory and context limits
 
-Say “Remember that my name is …” or `/remember …`, or add a fact in Settings → Memories. Only explicit remember requests save facts from chat. Memories are stored unencrypted in this Windows user's local app storage, independently of conversation history. They can be edited, pinned, deleted individually, or cleared together. Turning off Use saved memories stops chat capture and excludes existing memories from requests without deleting them.
+Settings → Memories includes separate controls for remembering details across chats, auto-saving memories, and how much saved memory enters each request. Existing memories and preferences are retained on upgrade.
 
-Up to 50 entries of 240 characters are retained. When full, the oldest unpinned entry is replaced; if every entry is pinned, adding another requires unpinning or deleting one. Request context prioritizes pinned memories, then newer entries, within a conservative budget of at most 512 tokens (and at most 10% of model context). Older conversation turns are removed first when needed, with 1,024 tokens reserved for a reply and an additional safety margin. Oversized current input is rejected with a request for a shorter excerpt. Context estimates are conservative approximations, not exact tokenizer counts.
+- **Remember details across chats:** includes saved memories in model context. Turning it off also stops saving facts from chat, without deleting existing entries.
+- **Auto-save memories:** off by default. When enabled, direct first-person statements such as “My name is …”, “I live in …”, “I work as …”, and “I prefer …” save automatically. Capture is conservative and excludes questions, hypothetical/quoted text, document contents, assistant replies, and obvious secret fields. Review, edit, pin, or delete any entry in Settings.
+- **Explicit capture:** “Remember that …” and `/remember …` work while cross-chat memory is enabled, independently of auto-save. New name, location, or work facts replace the previous entry of that type while preserving its pin, instead of accumulating conflicting details.
+- **Memory profile:** Compact uses up to 128 estimated tokens / 5% of model context; Balanced up to 512 / 10%; Expanded up to 1,536 / 20%. The smaller of each pair applies. Larger profiles recall more entries but leave less space for chat. Pinned entries take priority, then newer entries.
+
+Up to 50 entries of 240 characters are retained unencrypted in this Windows user's local storage, separately from chat history. At capacity, the oldest unpinned memory is replaced; if all entries are pinned, another entry requires unpinning or deleting one.
+
+Settings → Conversations has **Auto-compact long conversations**, enabled by default. As context fills up, older turns are summarized by the local text model into bounded continuity notes, retaining the two newest turns and current input. Original messages stay visible and are still retained when saving history. Vision models or failed summarization use bounded extractive notes. Notes can omit details; they do not become cross-chat memories. Turning compaction off uses full history and asks for compaction or a new chat when the context is full. Every request still reserves 1,024 tokens for a reply plus a safety margin. Token counts are estimates.
+
+## About, storage, and image preview
+
+Settings → About shows the app version and detected host name, OS/version, architecture, processor, logical threads, memory, device class, and model storage volume. The model selector also shows remaining and total storage immediately below the active model field. Device metrics refresh periodically and can be refreshed from About.
+
+Click an uploaded image in a pending attachment or chat message to open a larger viewer. It supports fit/zoom, scrolling, a close button, Escape, keyboard focus trapping, and restoring focus to the original thumbnail. The sidebar brand and Beta badge align with the titlebar model picker and remain above modal backdrops.
 
 ## Capture shield
 
@@ -133,3 +146,5 @@ References: [Tauri + Nuxt](https://v2.tauri.app/start/frontend/nuxt/), [Windows 
 `.github/workflows/ci.yml` runs formatting, type checks, frontend tests and generation on Linux, validates pull request commit messages, and runs Rust tests plus the Windows desktop build on Windows. The Windows installer is uploaded as an artifact with a 14-day retention period. It downloads the pinned runtime but does not download model weights or run interactive model tests. GitHub execution begins after the workflow is pushed.
 
 `pnpm test:features` adds native checks for host classification, category navigation and unobstructed window controls, local TXT/PDF/DOCX extraction, persistent memory editing/recall, and an uploaded image through SmolVLM. Use a dedicated test WebView profile with Qwen 3 1.7B and SmolVLM installed. The feature test changes only its test profile's memories. Keep remote debugging limited to local test sessions and close those sessions afterward.
+
+`pnpm test:options` verifies the version/host/storage display, header alignment, persisted memory options, automatic cross-chat recall, local conversation compaction and its off state, and pending/sent image viewing with keyboard focus. Use a dedicated test profile; this test seeds long conversations. The 0.2 release also fixes runtime checksum/extraction setup across Windows PowerShell 5.1 and PowerShell 7 on CI runners.

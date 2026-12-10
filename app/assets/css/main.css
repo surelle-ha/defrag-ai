@@ -1699,3 +1699,159 @@ h1 em {
     font-size: 9px;
   }
 }
+
+/* Brand and model selection share the same 44px header baseline above overlays. */
+.sidebar {
+  padding-top: 0;
+}
+.brand {
+  position: relative;
+  z-index: 120;
+  height: var(--titlebar-height);
+  min-height: var(--titlebar-height);
+  padding: 0 7px;
+  margin-bottom: 12px;
+  background: #171717;
+}
+.storage-remaining {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  margin: -3px 0 16px;
+  border: 1px solid #343434;
+  border-radius: 8px;
+}
+.storage-remaining > span {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  font-size: 10px;
+  color: #999;
+}
+.storage-remaining strong {
+  font-size: 11px;
+  font-weight: 500;
+  color: #d5d5d5;
+}
+.storage-remaining meter {
+  width: 100px;
+  height: 9px;
+  accent-color: #aaa;
+}
+.memory-profile {
+  margin: 18px 0;
+}
+.memory-profile > label {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 9px;
+}
+.memory-profile select {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #444;
+  border-radius: 7px;
+  color: #ddd;
+  background: #252525;
+}
+.about-brand {
+  margin-bottom: 25px;
+}
+.about-brand strong {
+  display: block;
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: -0.7px;
+}
+.about-brand > span,
+.about-brand p {
+  display: block;
+  color: #999;
+  font-size: 12px;
+  margin-top: 7px;
+}
+.device-details {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 12px 16px;
+  margin: 20px 0 25px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.device-details dt {
+  color: #999;
+}
+.device-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.image-thumbnail {
+  display: block;
+  padding: 0;
+  border-radius: 7px;
+  cursor: zoom-in;
+}
+.image-viewer-backdrop {
+  position: fixed;
+  inset: var(--titlebar-height) 0 0;
+  z-index: 110;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #080808e8;
+  backdrop-filter: blur(12px);
+}
+.image-viewer {
+  display: flex;
+  flex-direction: column;
+  width: min(1000px, 100%);
+  max-height: calc(100dvh - var(--titlebar-height) - 48px);
+  border: 1px solid #444;
+  border-radius: 14px;
+  background: #171717;
+  overflow: hidden;
+}
+.image-viewer > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid #333;
+  gap: 18px;
+}
+.image-viewer header strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.image-viewer header span,
+.image-viewer footer {
+  color: #999;
+  font-size: 10px;
+}
+.image-viewer header > div:last-child {
+  display: flex;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.image-viewer-content {
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  padding: 20px;
+  text-align: center;
+}
+.image-viewer-content img {
+  display: block;
+  margin: auto;
+  max-width: 100%;
+  max-height: calc(100dvh - var(--titlebar-height) - 190px);
+  object-fit: contain;
+  border-radius: 4px;
+}
+.image-viewer footer {
+  padding: 12px 18px;
+  border-top: 1px solid #333;
+}

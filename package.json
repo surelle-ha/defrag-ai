@@ -1,6 +1,6 @@
 {
   "name": "defrag-ai",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.25.1",
@@ -22,7 +22,8 @@
     "test": "vitest run",
     "prepare": "husky",
     "commitlint": "commitlint",
-    "test:features": "node scripts/smoke-features.mjs"
+    "test:features": "node scripts/smoke-features.mjs",
+    "test:options": "node scripts/smoke-options.mjs"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.4.0",

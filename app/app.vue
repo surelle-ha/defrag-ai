@@ -75,6 +75,11 @@ const documentInput = ref<HTMLInputElement>()
 const imageInput = ref<HTMLInputElement>()
 const attachments = ref<Attachment[]>([])
 const readingAttachment = ref(false)
+const viewedImage = ref<{ src: string; name: string } | null>(null)
+function openImage(attachment: Attachment) {
+  if (attachment.kind === 'image' && attachment.dataUrl?.startsWith('data:image/'))
+    viewedImage.value = { src: attachment.dataUrl, name: attachment.name }
+}
 const prompts = [
   {
     icon: Feather,
@@ -216,6 +221,7 @@ async function copy(id: string, text: string) {
   }
 }
 function keydown(event: KeyboardEvent) {
+  if (viewedImage.value) return
   if (!onboarded.value || customize.value) return
   if (event.key === 'Escape') {
     if (settings.value) settings.value = false
@@ -453,11 +459,15 @@ watch(currentId, async () => {
                 {{ message.content }}
                 <div v-if="message.attachments?.length" class="message-attachments">
                   <div v-for="attachment in message.attachments" :key="attachment.id">
-                    <img
+                    <button
                       v-if="attachment.kind === 'image' && attachment.dataUrl"
-                      :src="attachment.dataUrl"
-                      :alt="attachment.name"
-                    /><span>{{ attachment.name }}</span>
+                      type="button"
+                      class="image-thumbnail"
+                      :aria-label="`View image ${attachment.name}`"
+                      @click="openImage(attachment)"
+                    >
+                      <img :src="attachment.dataUrl" :alt="attachment.name" /></button
+                    ><span>{{ attachment.name }}</span>
                   </div>
                 </div>
               </div>
@@ -537,7 +547,14 @@ watch(currentId, async () => {
               <ImageIcon v-if="attachment.kind === 'image'" :size="14" /><Paperclip
                 v-else
                 :size="14"
-              /><span>{{ attachment.name }}</span
+              /><button
+                v-if="attachment.kind === 'image'"
+                type="button"
+                :aria-label="`View image ${attachment.name}`"
+                @click="openImage(attachment)"
+              >
+                {{ attachment.name }}</button
+              ><span v-else>{{ attachment.name }}</span
               ><button
                 type="button"
                 :aria-label="`Remove ${attachment.name}`"
@@ -658,6 +675,12 @@ watch(currentId, async () => {
       :can-download="native && online"
       :downloading="!!downloading"
       @complete="finishOnboarding"
+    />
+    <ImageViewer
+      v-if="viewedImage"
+      :src="viewedImage.src"
+      :name="viewedImage.name"
+      @close="viewedImage = null"
     />
     <SwipeToast
       v-if="toast"

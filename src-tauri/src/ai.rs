@@ -398,7 +398,13 @@ pub async fn chat(
     model: String,
     messages: Vec<Message>,
     on_event: Channel<Value>,
+    mode: Option<String>,
 ) -> Result<ChatResult, String> {
+    let compact = match mode.as_deref() {
+        None | Some("reply") => false,
+        Some("compact") => true,
+        _ => return Err("Unknown conversation mode.".into()),
+    };
     let _guard = state
         .chat_gate
         .try_lock()
@@ -427,8 +433,8 @@ pub async fn chat(
         let response = tokio::select! {
             _ = cancel.cancelled() => return Ok(()),
             r = state.client.post(format!("{url}/v1/chat/completions")).bearer_auth(key).json(&json!({
-                "model": model.id, "messages": messages, "stream": true, "max_tokens": 1024,
-                "temperature": 0.7, "chat_template_kwargs": { "enable_thinking": false },
+                "model": model.id, "messages": messages, "stream": true, "max_tokens": if compact { 256 } else { 1024 },
+                "temperature": if compact { 0.2 } else { 0.7 }, "chat_template_kwargs": { "enable_thinking": false },
                 "stream_options": {"include_usage": true}
             })).send() => r.map_err(|e| e.to_string())?,
         };

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Check, Download, X, Cpu, Pin, Trash2 } from '@lucide/vue'
 import type { useDefrag } from '~/composables/useDefrag'
+import { MEMORY_PROFILES, memoryBudget } from '~/utils/memory'
+import { version as appVersion } from '../../package.json'
 const props = defineProps<{ state: ReturnType<typeof useDefrag> }>()
 const emit = defineEmits<{ close: []; customize: [] }>()
 const d = props.state
@@ -22,7 +24,12 @@ const {
   remember,
   memories,
   memoryEnabled,
+  conversationOptions,
+  activeModel,
 } = d
+const currentMemoryBudget = computed(() =>
+  memoryBudget(conversationOptions.value.memoryProfile, activeModel.value?.contextSize || 8192),
+)
 const category = ref('models')
 const capability = ref('all')
 const memoryDraft = ref('')
@@ -35,6 +42,7 @@ const items = [
       { value: 'models', label: 'Models & device' },
       { value: 'preferences', label: 'Preferences' },
       { value: 'memories', label: 'Memories' },
+      { value: 'about', label: 'About' },
     ],
   },
   {
@@ -150,6 +158,18 @@ onMounted(() =>
               </option>
             </select>
           </div>
+          <div v-if="device" class="storage-remaining" role="status">
+            <span
+              ><strong>{{ gb(device.freeDisk) }} remaining storage</strong
+              ><span>{{ device.storageVolume }} · {{ gb(device.totalDisk) }} total</span></span
+            >
+            <meter
+              v-if="device.totalDisk"
+              :value="device.totalDisk - device.freeDisk"
+              :max="device.totalDisk"
+              aria-label="Model drive storage used"
+            />
+          </div>
           <div class="capability-filters" role="group" aria-label="Model capabilities">
             <button
               v-for="filter in [
@@ -230,7 +250,7 @@ onMounted(() =>
         <template v-else-if="category === 'memories'">
           <div class="setting-row">
             <div>
-              <strong>Use saved memories</strong>
+              <strong>AI memory · Remember details across chats</strong>
               <p>Keep personal context across conversations.</p>
             </div>
             <button
@@ -249,10 +269,49 @@ onMounted(() =>
             separately from chat history. Turning this off stops saving from chat and excludes
             memories from replies; existing entries remain editable.
           </p>
+          <div class="setting-row">
+            <div>
+              <strong>Auto-save memories</strong>
+              <p>Save names, location, work, and preferences you directly share.</p>
+            </div>
+            <button
+              role="switch"
+              aria-label="Auto-save memories"
+              :aria-checked="conversationOptions.autoSaveMemories"
+              :disabled="!memoryEnabled"
+              class="toggle"
+              :class="{ on: conversationOptions.autoSaveMemories }"
+              @click="conversationOptions.autoSaveMemories = !conversationOptions.autoSaveMemories"
+            >
+              <span />
+            </button>
+          </div>
+          <p class="setting-caption">
+            Off by default. Only direct first-person statements are captured; questions, quoted
+            text, documents, and assistant replies are excluded. Review or remove saved details
+            below. Explicit “Remember that…” requests work independently of auto-save.
+          </p>
+          <div class="memory-profile">
+            <label for="memory-profile">Memory profile</label
+            ><select
+              id="memory-profile"
+              v-model="conversationOptions.memoryProfile"
+              :disabled="!memoryEnabled"
+            >
+              <option v-for="(profile, key) in MEMORY_PROFILES" :key="key" :value="key">
+                {{ profile.label }} · up to {{ profile.tokens }} estimated tokens
+              </option>
+            </select>
+            <p class="setting-caption">
+              Larger profiles bring more saved details into each chat and leave less room for
+              conversation. Current model budget: up to {{ currentMemoryBudget }} estimated tokens.
+              Important memories are included first.
+            </p>
+          </div>
           <p class="setting-caption">
             {{ memories.length }} / 50 memories. Pin important facts to prioritize them. Other
-            entries use newest first; the oldest unpinned entry is replaced when full. At most 512
-            tokens of context is reserved for memory (less on smaller models).
+            entries use newest first; the oldest unpinned entry is replaced when full. Your memory
+            profile limits how much is included in each request.
           </p>
           <form class="memory-add" @submit.prevent="addMemory">
             <label class="sr-only" for="memory-draft">New memory</label
@@ -357,6 +416,27 @@ onMounted(() =>
         <template v-else-if="category === 'history'">
           <div class="setting-row">
             <div>
+              <strong>Auto-compact long conversations</strong>
+              <p>Summarize earlier turns locally as context fills up.</p>
+            </div>
+            <button
+              role="switch"
+              aria-label="Auto-compact long conversations"
+              :aria-checked="conversationOptions.autoCompact"
+              class="toggle"
+              :class="{ on: conversationOptions.autoCompact }"
+              @click="conversationOptions.autoCompact = !conversationOptions.autoCompact"
+            >
+              <span />
+            </button>
+          </div>
+          <p class="setting-caption">
+            Keeps recent turns and compact continuity notes in context. Full messages remain
+            visible. Summaries may omit details. When off, a full conversation asks you to enable
+            compaction or start a new chat.
+          </p>
+          <div class="setting-row">
+            <div>
               <strong>Remember conversations</strong>
               <p>
                 {{
@@ -390,6 +470,42 @@ onMounted(() =>
               <Trash2 :size="14" />Clear
             </button>
           </div>
+        </template>
+        <template v-else-if="category === 'about'">
+          <div class="about-brand">
+            <strong>Defrag AI</strong><span>Version {{ appVersion }}</span>
+            <p>A local space for conversations, documents, and images.</p>
+          </div>
+          <h4>Host device</h4>
+          <dl v-if="device" class="device-details">
+            <dt>Device</dt>
+            <dd>{{ device.hostName }}</dd>
+            <dt>Operating system</dt>
+            <dd>{{ device.os }} {{ device.osVersion }}</dd>
+            <dt>Architecture</dt>
+            <dd>{{ device.architecture }}</dd>
+            <dt>Processor</dt>
+            <dd>{{ device.cpu }}</dd>
+            <dt>Logical threads</dt>
+            <dd>{{ device.cores }}</dd>
+            <dt>Device class</dt>
+            <dd>{{ device.class }}</dd>
+            <dt>Installed memory</dt>
+            <dd>{{ gb(device.totalRam) }}</dd>
+            <dt>Available memory</dt>
+            <dd>{{ gb(device.availableRam) }}</dd>
+            <dt>Model storage</dt>
+            <dd>
+              {{ device.storageVolume }} · {{ gb(device.freeDisk) }} free of
+              {{ gb(device.totalDisk) }}
+            </dd>
+            <dt>Local processing</dt>
+            <dd>{{ device.supported ? 'Supported · CPU' : 'Unsupported on this device' }}</dd>
+          </dl>
+          <p v-else class="setting-caption">Host details are available in the desktop app.</p>
+          <button class="secondary-button" :disabled="!native || busy" @click="d.refresh()">
+            Refresh host details
+          </button>
         </template>
       </div>
     </div>

@@ -14,6 +14,12 @@ export type DeviceProfile = {
   totalRam: number
   availableRam: number
   freeDisk: number
+  totalDisk: number
+  storageVolume: string
+  os: string
+  osVersion: string
+  architecture: string
+  hostName: string
   supported: boolean
   class: string
 }

@@ -10,6 +10,12 @@ pub struct Device {
     pub total_ram: u64,
     pub available_ram: u64,
     pub free_disk: u64,
+    pub total_disk: u64,
+    pub storage_volume: String,
+    pub os: String,
+    pub os_version: String,
+    pub architecture: &'static str,
+    pub host_name: String,
     pub supported: bool,
     pub class: &'static str,
 }
@@ -20,13 +26,11 @@ pub fn detect(path: &Path) -> Device {
     system.refresh_cpu_all();
     let total = system.total_memory();
     let disks = Disks::new_with_refreshed_list();
-    let free = disks
+    let disk = disks
         .list()
         .iter()
         .filter(|disk| path.starts_with(disk.mount_point()))
-        .max_by_key(|disk| disk.mount_point().as_os_str().len())
-        .map(|disk| disk.available_space())
-        .unwrap_or(0);
+        .max_by_key(|disk| disk.mount_point().as_os_str().len());
     #[cfg(target_arch = "x86_64")]
     let supported = cfg!(windows) && std::is_x86_feature_detected!("avx2");
     #[cfg(not(target_arch = "x86_64"))]
@@ -40,7 +44,15 @@ pub fn detect(path: &Path) -> Device {
         cores: system.cpus().len(),
         total_ram: total,
         available_ram: system.available_memory(),
-        free_disk: free,
+        free_disk: disk.map(|disk| disk.available_space()).unwrap_or(0),
+        total_disk: disk.map(|disk| disk.total_space()).unwrap_or(0),
+        storage_volume: disk
+            .map(|disk| disk.mount_point().display().to_string())
+            .unwrap_or_default(),
+        os: System::name().unwrap_or_else(|| "Unknown".into()),
+        os_version: System::os_version().unwrap_or_default(),
+        architecture: std::env::consts::ARCH,
+        host_name: System::host_name().unwrap_or_else(|| "This device".into()),
         supported,
         class: if !supported {
             "Unsupported"
