@@ -156,7 +156,7 @@ pub async fn web_search(state: State<'_, WebSearch>, query: String) -> Result<Va
             .as_str()
             .unwrap_or(""),
         );
-        sources.push(json!({"id":format!("W{}",sources.len()+1),"kind":"web","title":title,"url":url,"excerpt":excerpt.chars().take(700).collect::<String>(),"provider":if settings.provider=="brave"{"Brave Search"}else{"Wikipedia"}}));
+        sources.push(json!({"id":format!("W{}",sources.len()+1),"kind":"web","title":title,"url":url,"excerpt":excerpt.chars().take(700).collect::<String>(),"provider":if settings.provider=="brave"{"Brave Search"}else{"Wikipedia"},"retrievedAt":chrono::Utc::now().to_rfc3339()}));
     }
     Ok(json!(sources))
 }
@@ -178,6 +178,81 @@ pub fn open_reference(url: String) -> Result<(), String> {
     return Err("External links are currently supported on Windows.".into());
     Ok(())
 }
+fn permitted_city(city: &str, question: &str) -> bool {
+    let city = city.trim();
+    (2..=80).contains(&city.chars().count())
+        && city
+            .chars()
+            .all(|c| c.is_alphabetic() || " .'-".contains(c))
+        && question.len() <= 8000
+        && question.to_lowercase().contains(&city.to_lowercase())
+}
+async fn weather_json(response: reqwest::Response) -> Result<Value, String> {
+    let mut stream = response
+        .error_for_status()
+        .map_err(|e| e.to_string())?
+        .bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        bytes.extend_from_slice(&chunk.map_err(|e| e.to_string())?);
+        if bytes.len() > 1_000_000 {
+            return Err("Weather response too large.".into());
+        }
+    }
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub async fn agent_weather(city: String, question: String) -> Result<Value, String> {
+    if !permitted_city(&city, &question) {
+        return Err("Choose a city explicitly named in the current question. No saved location is sent automatically.".into());
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("DefragAI local assistant (Open-Meteo attribution)")
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let geo = weather_json(
+        client
+            .get("https://geocoding-api.open-meteo.com/v1/search")
+            .query(&[
+                ("name", city.as_str()),
+                ("count", "1"),
+                ("language", "en"),
+                ("format", "json"),
+            ])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?,
+    )
+    .await?;
+    let place = geo["results"]
+        .as_array()
+        .and_then(|a| a.first())
+        .ok_or("No matching city was found. Include the city and country in your question.")?;
+    let lat = place["latitude"]
+        .as_f64()
+        .ok_or("Missing weather latitude.")?;
+    let lon = place["longitude"]
+        .as_f64()
+        .ok_or("Missing weather longitude.")?;
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return Err("Invalid weather coordinates.".into());
+    }
+    let url=client.get("https://api.open-meteo.com/v1/forecast").query(&[("latitude",lat.to_string()),("longitude",lon.to_string()),("timezone","auto".into()),("current","temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m".into()),("daily","temperature_2m_max,temperature_2m_min,precipitation_probability_max".into()),("forecast_days","3".into())]).build().map_err(|e|e.to_string())?.url().clone();
+    let data = weather_json(
+        client
+            .get(url.clone())
+            .send()
+            .await
+            .map_err(|e| e.to_string())?,
+    )
+    .await?;
+    let retrieved = chrono::Utc::now().to_rfc3339();
+    let result = json!({"location":{"city":place["name"],"region":place["admin1"],"country":place["country"]},"timezone":data["timezone"],"current":data["current"],"currentUnits":data["current_units"],"daily":data["daily"],"dailyUnits":data["daily_units"],"retrievedAt":retrieved,"description":"Current modelled weather and three-day forecast, not a station measurement. Weather codes use WMO definitions."});
+    Ok(
+        json!({"data":result,"source":{"kind":"web","title":format!("Weather for {}, {}",place["name"].as_str().unwrap_or(&city),place["country"].as_str().unwrap_or("")),"url":url.as_str(),"provider":"Open-Meteo","retrievedAt":retrieved,"excerpt":serde_json::to_string(&result).map_err(|e|e.to_string())?}}),
+    )
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,5 +269,11 @@ mod tests {
             assert!(!public_url(bad));
         }
         assert!(public_url("https://en.wikipedia.org/?curid=14627"));
+    }
+    #[test]
+    fn weather_location_must_come_from_current_question() {
+        assert!(permitted_city("Tokyo", "What is the weather in Tokyo?"));
+        assert!(!permitted_city("Private location", "What is the weather?"));
+        assert!(!permitted_city("https://x.com", "https://x.com"));
     }
 }

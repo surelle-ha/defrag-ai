@@ -3469,3 +3469,100 @@ progress {
   border: 0;
   box-shadow: none;
 }
+
+.agent-activity {
+  margin: 0 0 14px;
+  border: 1px solid #303030;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #141414;
+  font-size: 11px;
+}
+.agent-activity-title {
+  padding: 9px 11px;
+  color: #888;
+  display: flex;
+  justify-content: space-between;
+}
+.agent-activity-title small {
+  color: #aaa;
+  font-size: 9px;
+}
+.agent-step {
+  border-top: 1px solid #282828;
+}
+.agent-step summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  cursor: pointer;
+  color: #aaa;
+  list-style: none;
+}
+.agent-step summary::-webkit-details-marker {
+  display: none;
+}
+.agent-step summary > span {
+  flex: 1;
+}
+.agent-step summary > small {
+  font-size: 9px;
+  color: #777;
+}
+.agent-step-detail {
+  padding: 0 11px 10px;
+  color: #888;
+}
+.agent-step-detail > span {
+  font-size: 9px;
+}
+.agent-step-detail pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 280px;
+  overflow: auto;
+  font:
+    10px/1.7 'Cascadia Code',
+    Consolas,
+    monospace;
+  padding: 9px;
+  border-radius: 5px;
+  background: #0d0d0d;
+  color: #aaa;
+}
+.agent-spinner {
+  animation: agent-spin 1s linear infinite;
+}
+@keyframes agent-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-spinner {
+    animation: none;
+  }
+}
+@media (max-width: 800px) {
+  .composer-area .prompt-bar__pick {
+    max-width: 140px;
+  }
+  .composer-area .search-toggles {
+    gap: 1px;
+    margin-left: 0;
+  }
+  .composer-area .search-toggles button {
+    padding: 5px;
+  }
+}
+
+.source-attribution {
+  font-size: 9px;
+  color: #727272;
+  margin: 8px 0 0;
+}
+.source-attribution button {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

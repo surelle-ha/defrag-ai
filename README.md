@@ -8,6 +8,20 @@ The interface uses a neutral black/charcoal palette with white accents. Anime.js
 
 The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, and welcome screen. AI responses use a generic sparkles icon. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
 
+## Live time, agents, and automatic titles (0.7)
+
+Every native model request receives a fresh host-clock snapshot: local/UTC time, weekday, and offset. Normal chat includes the host IANA timezone. This works offline with Agent and Web off, and relies on your device clock.
+
+Enable **Agent** beside Library/Web for a bounded tool loop before the answer. Tools include the clock, basic device information, JavaScript calculations/assertions, local Library retrieval, public search, and current weather. Settings → Tools & agent selects 2/4/6 steps and enables/disables JavaScript. Agent starts off each launch and requires a text model. Qwen 3 1.7B passed native tests; the 0.6B model made invalid plans/checks in early tests. Tool choice and task completion depend on model capability.
+
+JavaScript uses a fresh embedded QuickJS context: 2-second execution limit, 32 MB interpreter heap, bounded output, and no filesystem, shell, network, Node/Python imports, or DOM. `assert(condition,message)`, `console.log(...)`, and synchronous return values are available. Activity records actual code, output, failed checks, and timings. Entirely failed tool work or missing requested JavaScript checks produces an explicit failure response instead of a claimed validated result. Passing assertions do not prove the whole solution is correct. Stop cancels planning and prevents new actions; in-flight provider requests can finish up to their timeout.
+
+Web must be on for public tools. Search sends only the current question to the configured provider; Wikipedia supplies encyclopedia snippets, while broad/current web search uses a Brave key. Open-Meteo supplies current modelled weather and a three-day forecast without that key, using a city explicitly named in the question. The agent cannot send Library/host data as generated search queries or infer a saved location. Sources retain provider, resolved place, timestamps, and attribution. Library tools require Library on.
+
+Automatic local titles replace the prompt excerpt after a successful first answer and refresh after two more user turns. Settings → Conversations disables this. Failure preserves the previous title. Vision chats can use an installed text model for naming. Title/tool-planning inference is included in usage totals.
+
+See [research and architecture](docs/AGENT_RESEARCH.md). Run `node scripts/smoke-agent.mjs` only against a dedicated WebView test profile with Qwen 3 1.7B and live Open-Meteo access. It preserves existing model/Library files and exits its test app.
+
 ## Chat and workspace refinements (0.6)
 
 User-message controls sit below the bubble; editing uses the same borderless surface. Preparation labels and timers align, the typing caret follows the last visible prose/code glyph, and code-copy controls float over code on hover or keyboard focus. Profile uses one SpotlightCard around identity, all metrics, and impact.
@@ -31,7 +45,7 @@ Target: Windows 11 x64 or Windows 10 x64 version 2004+ for capture exclusion. A 
 Build prerequisites:
 
 - Node.js 22.22.3+, 24.15.0+, or 26+ (Node 24 LTS recommended) and pnpm 12.25.1.
-- Rust stable using the `x86_64-pc-windows-msvc` toolchain.
+- Rust 1.87+ stable using the `x86_64-pc-windows-msvc` toolchain.
 - Visual Studio 2022 Build Tools or Community with **Desktop development with C++**, MSVC x64 tools, and a Windows 10/11 SDK.
 - Microsoft Edge WebView2 Runtime (normally already on Windows 11; the installer bootstraps it when needed).
 - Microsoft Visual C++ 2015–2022 Redistributable x64 if `llama-server.exe --version` fails on a clean machine.

@@ -1,4 +1,15 @@
-# Defrag AI 0.6.0 verification
+# Defrag AI 0.7.0 verification
+
+- **46 frontend tests**, Nuxt typecheck, and **16 Rust tests** passed. Additional cases cover tool-name/argument checks, permission gates, repeated-call budgets, cancellation, validation failure handling, title parsing/scheduling, and fresh clocks.
+- **7 native agent checks** passed with a dedicated WebView profile and Qwen 3 1.7B: actual JavaScript calculations/assertions, failed checks that remain failed after being caught, a two-second infinite-loop interrupt, limited host information, model-selected computation, dynamic titles, offline time awareness, live weather, runtime-off enforcement, Stop, and 760×560 layout. Existing models and Library IDs were preserved; no renderer errors occurred.
+- The selected model generated JavaScript for **37 × 19**, executed it in QuickJS, checked the real result **703**, and used that value in its reply. These are executed assertion counts, not a claim of general model correctness. The 0.6B model produced invalid plans/checks in earlier exploration; model capability remains a limit.
+- The initial automatic topic title changed from a JavaScript calculation topic to **Woodland bird photography planning** after two further user turns and survived reload. Title generation failures/cancellation preserve the previous title.
+- With Agent and Web off, the model returned the native clock's current local date and UTC offset. The clock snapshot includes separate local/UTC timestamps and weekday; it is refreshed for every model request.
+- With Web enabled, the model selected live Tokyo weather, received current Open-Meteo data, and displayed a source with fetch timestamp and provider. No weather API key or saved/private location was used. Broad search still uses the configured provider; Brave requires its own user key.
+- JavaScript has no Node/Python imports, filesystem, process, or network bindings. Native limits are 32 MB interpreter heap, a 256 KB stack, two seconds, 16 KB code, and bounded output. Tool evidence stays in test-profile history/usage. QuickJS/rquickjs licenses are bundled.
+- The final **0.7.0 NSIS package was installed**, both runtime license files were present, and all seven native checks passed again against the installed executable. The installed payload matched the final build apart from Tauri's expected NSIS bundle marker. Test processes/debugger exited before the normal profile was restored.
+
+## Earlier 0.6.0 verification
 
 - **39 frontend unit tests**, Nuxt typecheck, and **12 Rust unit tests** passed. The continuation test streams both automatic passes, injects a late previous-pass chunk, and then manually continues the same reply; no duplicate chunk or extra assistant bubble remains.
 - **7 native checks** passed using a dedicated WebView profile: separate four-step onboarding, message/edit/control geometry, preparation timer and session-bin alignment, one Profile SpotlightCard, physical Markdown notebook persistence and automatic identity updates, RAG retrieval modes, installed-model deletion confirmation/cancellation, and a real long answer. No renderer errors occurred.

@@ -33,6 +33,7 @@ describe('same-bubble response continuation', () => {
       'defrag.preferences',
       JSON.stringify({ version: 1, useCase: 'general', responseStyle: 'balanced' }),
     )
+    localStorage.setItem('defrag.autoTitles', 'false')
     localStorage.setItem('defrag.model', 'qwen3:0.6b')
     localStorage.setItem('defrag.memoryEnabled', 'false')
     const requests: any[] = []

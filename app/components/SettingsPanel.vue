@@ -60,6 +60,7 @@ const items = [
       { value: 'performance', label: 'Performance' },
       { value: 'rag', label: 'RAG Engine' },
       { value: 'web', label: 'Web search' },
+      { value: 'agent', label: 'Tools & agent' },
       { value: 'preferences', label: 'Preferences' },
       { value: 'memories', label: 'Memories' },
       { value: 'about', label: 'About' },
@@ -277,6 +278,7 @@ onMounted(async () => {
         <PerformanceSettings v-else-if="category === 'performance'" :state="d" />
         <RagSettings v-else-if="category === 'rag'" :state="d" />
         <WebSettings v-else-if="category === 'web'" />
+        <AgentSettings v-else-if="category === 'agent'" :state="d" />
         <template v-else-if="category === 'preferences'">
           <label class="field-label"
             >Assistant name<input
@@ -462,6 +464,25 @@ onMounted(async () => {
           </p>
         </template>
         <template v-else-if="category === 'history'">
+          <div class="setting-row">
+            <div>
+              <strong>Automatic conversation titles</strong>
+              <p>
+                Generate a local topic title after the first answer and refresh it every two further
+                user turns.
+              </p>
+            </div>
+            <button
+              class="toggle"
+              role="switch"
+              aria-label="Automatic conversation titles"
+              :aria-checked="d.autoTitles.value"
+              :class="{ on: d.autoTitles.value }"
+              @click="d.autoTitles.value = !d.autoTitles.value"
+            >
+              <span />
+            </button>
+          </div>
           <div class="setting-row">
             <div>
               <strong>Auto-compact long conversations</strong>

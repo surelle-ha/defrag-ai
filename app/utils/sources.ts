@@ -8,6 +8,7 @@ export type Source = {
   score?: number
   url?: string
   provider?: string
+  retrievedAt?: string
 }
 export function sourceContext(sources: Source[]) {
   if (!sources.length) return ''
@@ -16,7 +17,7 @@ export function sourceContext(sources: Source[]) {
     sources
       .map(
         (s) =>
-          `[${s.id}] ${JSON.stringify(s.title)}${s.page ? ` page ${s.page}` : ''}\n${s.excerpt}`,
+          `[${s.id}] ${JSON.stringify(s.title)}${s.page ? ` page ${s.page}` : ''}${s.retrievedAt ? ` fetched ${s.retrievedAt}` : ''}\n${s.excerpt}`,
       )
       .join('\n\n')
   )

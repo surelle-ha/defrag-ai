@@ -508,7 +508,7 @@ pub async fn chat(
     usage: State<'_, crate::usage::Usage>,
     request_id: String,
     model: String,
-    messages: Vec<Message>,
+    mut messages: Vec<Message>,
     on_event: Channel<Value>,
     mode: Option<String>,
     conversation_id: Option<String>,
@@ -516,9 +516,11 @@ pub async fn chat(
     assistant_message_id: Option<String>,
 ) -> Result<ChatResult, String> {
     let memory = mode.as_deref() == Some("memory");
+    let title = mode.as_deref() == Some("title");
+    let agent = mode.as_deref() == Some("agent");
     let compact = match mode.as_deref() {
         None | Some("reply") => false,
-        Some("compact") | Some("memory") => true,
+        Some("compact") | Some("memory") | Some("title") | Some("agent") => true,
         _ => return Err("Unknown conversation mode.".into()),
     };
     let _guard = state
@@ -537,6 +539,25 @@ pub async fn chat(
             .any(|m| !["system", "user", "assistant"].contains(&m.role.as_str()))
     {
         return Err("Conversation is too large. Start a new chat.".into());
+    }
+    let clock = crate::agent::clock_prompt();
+    if let Some(system) = messages
+        .first_mut()
+        .filter(|m| m.role == "system" && m.content.is_string())
+    {
+        system.content = json!(format!(
+            "{}{}",
+            system.content.as_str().unwrap_or_default(),
+            clock
+        ));
+    } else {
+        messages.insert(
+            0,
+            Message {
+                role: "system".into(),
+                content: json!(clock),
+            },
+        );
     }
     let model = model_entry(&model)?;
     validate_messages(&messages, &model)?;
@@ -577,7 +598,11 @@ pub async fn chat(
             }
         })
         .sum();
-    let output_tokens = if compact {
+    let output_tokens = if title {
+        80
+    } else if agent {
+        512
+    } else if compact {
         256
     } else {
         model
@@ -594,10 +619,10 @@ pub async fn chat(
             r = state.client.post(format!("{url}/v1/chat/completions")).bearer_auth(key).json(&{
                 let mut payload = json!({
                 "model": model.id, "messages": messages, "stream": true, "max_tokens": output_tokens,
-                "temperature": if compact { 0.2 } else { 0.7 }, "chat_template_kwargs": { "enable_thinking": false },
+                "temperature": if agent {0.0} else if compact { 0.2 } else { 0.7 }, "chat_template_kwargs": { "enable_thinking": false },
                 "stream_options": {"include_usage": true}
                 });
-                if memory { payload["response_format"] = json!({"type":"json_object"}); }
+                if memory || title || agent { payload["response_format"] = json!({"type":"json_object"}); }
                 payload
             }).send() => r.map_err(|e| e.to_string())?,
         };
@@ -637,7 +662,11 @@ pub async fn chat(
     let stopped = cancel.is_cancelled();
     let _ = usage.record(crate::usage::Record {
         id: &request_id,
-        kind: if memory {
+        kind: if title {
+            "title"
+        } else if agent {
+            "agent"
+        } else if memory {
             "memory"
         } else if compact {
             "compact"

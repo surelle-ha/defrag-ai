@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import {
+  CircleCheck,
+  CircleAlert,
+  LoaderCircle,
+  Terminal,
+  Clock3,
+  Globe,
+  BookOpen,
+  Cpu,
+} from '@lucide/vue'
+import type { AgentStep } from '~/utils/agent'
+defineProps<{ steps: AgentStep[]; limited?: boolean }>()
+const names: Record<string, string> = {
+  clock: 'Current time',
+  javascript: 'JavaScript validation',
+  host_info: 'Device information',
+  weather: 'Live weather',
+  web_search: 'Web search',
+  library_search: 'Library search',
+  planner: 'Tool selection',
+}
+const icons: Record<string, unknown> = {
+  clock: Clock3,
+  javascript: Terminal,
+  host_info: Cpu,
+  weather: Globe,
+  web_search: Globe,
+  library_search: BookOpen,
+  planner: CircleAlert,
+}
+</script>
+<template>
+  <div class="agent-activity" aria-label="Agent activity">
+    <div class="agent-activity-title">
+      Agent activity <small v-if="limited">Step budget reached</small>
+    </div>
+    <details v-for="step in steps" :key="step.id" class="agent-step" :data-status="step.status">
+      <summary>
+        <component :is="icons[step.tool] || Terminal" :size="13" /><span>{{
+          names[step.tool] || step.tool
+        }}</span
+        ><small v-if="step.assertionsPassed">{{ step.assertionsPassed }} assertions passed</small
+        ><small v-else>{{ step.status }}</small
+        ><LoaderCircle
+          v-if="step.status === 'running'"
+          :size="12"
+          class="agent-spinner"
+        /><CircleCheck v-else-if="step.status === 'done'" :size="12" /><CircleAlert
+          v-else
+          :size="12"
+        />
+      </summary>
+      <div class="agent-step-detail">
+        <span
+          >{{ new Date(step.startedAt).toLocaleString()
+          }}<template v-if="step.elapsedMs != null">
+            · {{ (step.elapsedMs / 1000).toFixed(2) }}s</template
+          ></span
+        >
+        <pre v-if="step.input">{{ step.input }}</pre>
+        <pre v-if="step.output">{{ step.output }}</pre>
+      </div>
+    </details>
+  </div>
+</template>

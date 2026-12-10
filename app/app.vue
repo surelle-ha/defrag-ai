@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   Search,
+  Workflow,
   BookOpen,
   Globe,
   Pencil,
@@ -73,7 +74,7 @@ const {
   activeModel,
   memorySaving,
 } = d
-const { librarySearch, webSearch } = d
+const { librarySearch, webSearch, agentEnabled } = d
 const searchOpen = ref(false)
 const settingsPage = ref('models')
 const settingsFocus = ref('')
@@ -755,6 +756,11 @@ watch(currentId, async () => {
                 </div>
               </div>
               <template v-else>
+                <AgentActivity
+                  v-if="message.steps?.length"
+                  :steps="message.steps"
+                  :limited="message.agentLimited"
+                />
                 <GenerationStatus
                   v-if="message.state === 'streaming' || message.thoughtSeconds != null"
                   :working="message.state === 'streaming' && !message.content"
@@ -951,11 +957,26 @@ watch(currentId, async () => {
                 :disabled="busy"
                 @click="webSearch = !webSearch"
               >
-                <Globe :size="12" /> Web
+                <Globe :size="12" /> Web</button
+              ><button
+                type="button"
+                role="switch"
+                aria-label="Agent mode"
+                title="Use local tools and validate results"
+                :aria-checked="agentEnabled"
+                :class="{ enabled: agentEnabled }"
+                :disabled="busy || !native || !!activeModel?.images"
+                @click="agentEnabled = !agentEnabled"
+              >
+                <Workflow :size="12" /> Agent
               </button>
             </div>
           </template>
         </PromptBar>
+        <p v-if="agentEnabled" class="web-disclosure">
+          <Workflow :size="11" /> Agent uses local tools before answering. Web and Library follow
+          their switches.
+        </p>
         <p v-if="webSearch" class="web-disclosure">
           <Globe :size="11" /> Web search is on. Your next question’s text goes to the search
           provider; generation stays local.

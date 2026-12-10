@@ -1,10 +1,10 @@
 [package]
 name = "defrag-ai"
-version = "0.6.0"
+version = "0.7.0"
 description = "A local AI workspace with Windows capture protection"
 authors = ["Defrag AI"]
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.87"
 
 [lib]
 name = "defrag_ai_lib"
@@ -30,6 +30,8 @@ sysinfo = "0.37"
 rusqlite = { version = "0.38", features = ["bundled"] }
 base64 = "0.22"
 scraper = "0.27"
+chrono = { version = "0.4", features = ["clock"] }
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }

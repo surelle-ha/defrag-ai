@@ -33,6 +33,9 @@ async function open(source: Source) {
     error.value = String(e)
   }
 }
+function attribution(url: string) {
+  void open({ id: 'credit', kind: 'web', title: 'Open-Meteo', excerpt: '', url })
+}
 </script>
 <template>
   <div v-if="sources.length" class="source-section">
@@ -54,6 +57,11 @@ async function open(source: Source) {
         >
       </button>
     </div>
+    <p v-if="sources.some((s) => s.provider === 'Open-Meteo')" class="source-attribution">
+      <button @click="attribution('https://open-meteo.com/')">Weather data by Open-Meteo</button> ·
+      <button @click="attribution('https://open-meteo.com/en/licence')">CC BY 4.0</button> ·
+      modelled conditions; local formatting
+    </p>
   </div>
   <Teleport to="body"
     ><div
@@ -78,6 +86,10 @@ async function open(source: Source) {
           </button>
         </header>
         <p>{{ selected.excerpt }}</p>
+        <small v-if="selected.retrievedAt"
+          >Fetched {{ new Date(selected.retrievedAt).toLocaleString() }} ·
+          {{ selected.provider }}</small
+        >
         <small v-if="selected.kind === 'library'"
           >Copied Library document{{ selected.page ? ' · page ' + selected.page : '' }}. This
           excerpt was retrieved when the response was created.</small

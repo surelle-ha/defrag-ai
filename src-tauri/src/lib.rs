@@ -1,4 +1,5 @@
 mod acceleration;
+mod agent;
 mod ai;
 mod device;
 mod keyword_search;
@@ -174,6 +175,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             quit_app,
+            agent::agent_clock,
+            agent::agent_javascript,
+            agent::agent_host_info,
             usage::usage_status,
             memory::read_memory,
             memory::write_memory,
@@ -188,6 +192,7 @@ pub fn run() {
             web::web_settings,
             web::save_web_settings,
             web::web_search,
+            web::agent_weather,
             web::open_reference,
             ai::set_acceleration,
             protection_status,

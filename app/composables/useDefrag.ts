@@ -1,6 +1,15 @@
 import { forkConversation, saveBranch, selectBranch } from '~/utils/versions'
 import { sourceContext, type Source } from '~/utils/sources'
 import { chooseLoader } from '~/utils/generation'
+import {
+  runAgent,
+  agentFailure,
+  readAgentOptions,
+  DEFAULT_AGENT_OPTIONS,
+  type AgentAction,
+  type AgentStep,
+} from '~/utils/agent'
+import { titleDue, parseTitle, titleMessages } from '~/utils/titles'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import type { Conversation } from '~/utils/chat'
 import {
@@ -55,6 +64,9 @@ export function useDefrag() {
   const rag = useRag(notify)
   const librarySearch = ref(false)
   const webSearch = ref(false)
+  const agentEnabled = ref(false)
+  const agentOptions = ref({ ...DEFAULT_AGENT_OPTIONS })
+  const autoTitles = ref(true)
   const acceleration = ref<{
     settings: { mode: string; threads: number; gpuLayers: number }
     devices: string[]
@@ -310,6 +322,8 @@ export function useDefrag() {
       memoryProfile: conversationOptions.value.memoryProfile,
       autoCompact: conversationOptions.value.autoCompact,
       summary: conversation.summary,
+      reservedToolTokens:
+        agentEnabled.value && !retrievalContext ? Math.min(1600, Math.floor(contextSize * 0.2)) : 0,
     })
     let context
     try {
@@ -371,7 +385,7 @@ export function useDefrag() {
     }
     try {
       const sources: Source[] = []
-      if (librarySearch.value) {
+      if (librarySearch.value && !agentEnabled.value) {
         thinkingLabel.value = 'Searching your local Library…'
         const status = await invoke<{ ready: boolean; documents: { status: string }[] }>(
           'rag_status',
@@ -409,7 +423,7 @@ export function useDefrag() {
         assistant().state = 'stopped'
         return
       }
-      if (webSearch.value) {
+      if (webSearch.value && !agentEnabled.value) {
         thinkingLabel.value = 'Searching the web…'
         sources.push(
           ...(await invoke<Source[]>('web_search', { query: text.slice(0, 3000) })).slice(0, 3),
@@ -417,8 +431,123 @@ export function useDefrag() {
         if (!sources.some((source) => source.kind === 'web'))
           notify('No web results', 'The search provider returned no references.', 'info')
       }
+      if (agentEnabled.value && !activeModel.value?.images) {
+        assistant().steps = []
+        let actionCount = 0
+        const sourceBudget = Math.min(1400, Math.floor(contextSize * 0.18))
+        const executed = await runAgent({
+          question: text,
+          recent: conversation.messages
+            .slice(-6, -1)
+            .map((m) => `${m.role}: ${m.content.slice(0, 350)}`)
+            .join('\n'),
+          options: { ...agentOptions.value },
+          web: webSearch.value,
+          library: librarySearch.value,
+          steps: assistant().steps!,
+          sources,
+          cancelled: () => stopRequested,
+          status: (value) => {
+            thinkingLabel.value = value
+          },
+          plan: async (messages) => {
+            chatRequest = `${id}-agent-${++actionCount}`
+            const result = await invoke<{ content: string; stopped: boolean; truncated: boolean }>(
+              'chat',
+              {
+                requestId: chatRequest,
+                model: model.value,
+                mode: 'agent',
+                messages,
+                onEvent: new Channel<Frame>(),
+              },
+            )
+            if (result.stopped || stopRequested) return '{"tool":"finish"}'
+            if (result.truncated)
+              throw new Error(
+                'Tool plan exceeded its output budget. Try a simpler request or a more capable model.',
+              )
+            return result.content
+          },
+          execute: async (action: AgentAction) => {
+            if (action.tool === 'javascript') {
+              const output = await invoke<{ ok: boolean; assertionsPassed: number }>(
+                'agent_javascript',
+                { code: action.code },
+              )
+              return {
+                output: JSON.stringify(output),
+                ok: output.ok,
+                assertionsPassed: output.assertionsPassed,
+              }
+            }
+            if (action.tool === 'clock' || action.tool === 'host_info')
+              return {
+                output: JSON.stringify(
+                  await invoke(action.tool === 'clock' ? 'agent_clock' : 'agent_host_info'),
+                ),
+              }
+            if (action.tool === 'weather') {
+              const result = await invoke<{ data: unknown; source: Source }>('agent_weather', {
+                city: action.city!.trim(),
+                question: text.slice(0, 8000),
+              })
+              return { output: JSON.stringify(result.data), sources: [result.source] }
+            }
+            const result = await invoke<Source[]>(
+              action.tool === 'web_search' ? 'web_search' : 'rag_search',
+              action.tool === 'web_search'
+                ? { query: text.slice(0, 3000) }
+                : {
+                    query: (action.query || text).slice(0, 8000),
+                    options: { ...rag.retrieval.value, maxTokens: sourceBudget },
+                  },
+            )
+            return {
+              output: JSON.stringify({ matches: result.length, results: result }),
+              sources: result,
+            }
+          },
+        })
+        assistant().agentLimited = executed.limited
+        if (stopRequested) {
+          assistant().state = 'stopped'
+          return
+        }
+        const failure = agentFailure(text, assistant().steps!)
+        if (failure) {
+          assistant().content = failure
+          assistant().state = 'complete'
+          return
+        }
+        // Reserve a bounded evidence section and include only references actually given to the model.
+        const bytes = Math.min(1600, Math.floor(contextSize * 0.2)) * 3
+        const selected: Source[] = []
+        let used = 0
+        for (const source of sources) {
+          const cost = new TextEncoder().encode(sourceContext([source])).length
+          if (used + cost > bytes * 0.55) continue
+          used += cost
+          selected.push(source)
+        }
+        sources.splice(0, sources.length, ...selected)
+        const evidenceBudget = bytes - used - 180
+        let evidence = ''
+        let cost = 0
+        for (const char of executed.evidence) {
+          const n = new TextEncoder().encode(char).length
+          if (cost + n > evidenceBudget) break
+          evidence += char
+          cost += n
+        }
+        retrievalContext =
+          evidence +
+          (evidence.length < executed.evidence.length
+            ? '\n[Tool evidence excerpt ends here; full execution details are shown in the activity panel.]'
+            : '') +
+          sourceContext(sources)
+      } else retrievalContext = sourceContext(sources)
       assistant().sources = sources
-      retrievalContext = sourceContext(sources)
       context = contextMessages(
         conversation.messages,
         preferences.value,
@@ -527,6 +656,40 @@ export function useDefrag() {
         assistant().truncated = result.truncated
       }
       assistant().state = result.stopped ? 'stopped' : 'complete'
+      const titleModel = activeModel.value?.images
+        ? library.value.find(
+            (m) => !m.images && models.value.some((installed) => installed.name === m.id),
+          )?.id
+        : model.value
+      if (
+        !result.stopped &&
+        !stopRequested &&
+        autoTitles.value &&
+        titleModel &&
+        titleDue(conversation)
+      ) {
+        thinkingLabel.value = 'Updating conversation title…'
+        chatRequest = `${id}-title`
+        try {
+          const named = await invoke<{ content: string; stopped: boolean }>('chat', {
+            requestId: chatRequest,
+            model: titleModel,
+            mode: 'title',
+            messages: titleMessages(conversation),
+            onEvent: new Channel<Frame>(),
+          })
+          const title = named.stopped || stopRequested ? null : parseTitle(named.content)
+          if (title) {
+            conversation.title = title
+            conversation.titleOrigin = 'auto'
+            conversation.titleUserCount = conversation.messages.filter(
+              (m) => m.role === 'user',
+            ).length
+          }
+        } catch {
+          /* A failed title must never hide a valid reply. */
+        }
+      }
       const source = memorySource(text)
       if (
         !result.stopped &&
@@ -782,6 +945,8 @@ export function useDefrag() {
         localStorage.getItem('defrag.conversationOptions'),
       )
       const saved = readPreferences(localStorage.getItem('defrag.preferences'))
+      agentOptions.value = readAgentOptions(localStorage.getItem('defrag.agentOptions'))
+      autoTitles.value = localStorage.getItem('defrag.autoTitles') !== 'false'
       onboarded.value = !!saved
       preferences.value = saved || { ...DEFAULT_PREFERENCES }
       model.value = localStorage.getItem('defrag.model') || model.value
@@ -845,6 +1010,26 @@ export function useDefrag() {
     }
   })
   watch(
+    agentOptions,
+    (value) => {
+      try {
+        localStorage.setItem(
+          'defrag.agentOptions',
+          JSON.stringify(readAgentOptions(JSON.stringify(value))),
+        )
+      } catch {}
+    },
+    { deep: true },
+  )
+  watch(autoTitles, (value) => {
+    try {
+      localStorage.setItem('defrag.autoTitles', String(value))
+    } catch {}
+  })
+  watch(model, () => {
+    if (activeModel.value?.images) agentEnabled.value = false
+  })
+  watch(
     conversationOptions,
     (value) => {
       try {
@@ -864,6 +1049,9 @@ export function useDefrag() {
     rag,
     librarySearch,
     webSearch,
+    agentEnabled,
+    agentOptions,
+    autoTitles,
     acceleration,
     saveAcceleration,
     editMessage,

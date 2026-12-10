@@ -168,8 +168,8 @@ onUnmounted(() => previous?.isConnected && previous.focus())
               </div>
               <p class="profile-footnote">
                 Chat and reply counts include available history and are retained when conversations
-                are deleted. Runtime token totals start with this update, including memory and
-                compaction requests.<span v-if="stats?.unreportedRequests">
+                are deleted. Runtime token totals start with this update, including titles, tool
+                planning, memory, and compaction requests.<span v-if="stats?.unreportedRequests">
                   {{ count(stats.unreportedRequests) }} requests did not report a final token
                   count.</span
                 ><span v-if="stats">
