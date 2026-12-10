@@ -29,8 +29,12 @@ import {
   Trash2,
   X,
   Zap,
+  Paperclip,
+  Image as ImageIcon,
 } from '@lucide/vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { readAttachment, DOCUMENT_ACCEPT, IMAGE_ACCEPT, type Attachment } from '~/utils/attachments'
+import type { Preferences } from '~/utils/preferences'
 
 const d = useDefrag()
 const motion = useMotion()
@@ -53,13 +57,24 @@ const {
   downloadPercent,
   speed,
   modelDir,
+  thinkingLabel,
+  preferences,
+  onboarded,
+  notifications,
+  library,
+  activeModel,
 } = d
 const draft = ref('')
 const settings = ref(false)
 const sidebar = ref(true)
 const copied = ref('')
+const customize = ref(false)
 const scroller = ref<HTMLElement>()
 const input = ref<HTMLTextAreaElement>()
+const documentInput = ref<HTMLInputElement>()
+const imageInput = ref<HTMLInputElement>()
+const attachments = ref<Attachment[]>([])
+const readingAttachment = ref(false)
 const prompts = [
   {
     icon: Feather,
@@ -89,42 +104,86 @@ const prompts = [
       'Help me understand a complex topic. Ask me what I am curious about and explain it simply.',
   },
 ]
-const library = [
-  {
-    name: 'qwen3:1.7b',
-    label: 'Qwen 3 · 1.7B',
-    size: '1.28 GB',
-    description: 'Hugging Face · Q4_K_M · Everyday assistant',
-    tag: 'RECOMMENDED',
-  },
-  {
-    name: 'qwen3:0.6b',
-    label: 'Qwen 3 · 0.6B',
-    size: '484 MB',
-    description: 'Hugging Face · Q4_K_M · Easy on memory',
-    tag: 'LIGHTWEIGHT',
-  },
-  {
-    name: 'qwen3:4b',
-    label: 'Qwen 3 · 4B',
-    size: '2.5 GB',
-    description: 'More capable, uses more memory',
-    tag: '',
-  },
-]
-const modelLabel = computed(() => model.value.replace(':', ' · '))
+const modelLabel = computed(
+  () => library.value.find((m) => m.name === model.value)?.label || model.value,
+)
 const ready = computed(
   () => native.value && online.value && models.value.some((m) => m.name === model.value),
 )
-
-async function send() {
-  const text = draft.value
-  if (!text.trim() || busy.value) return
-  if (ready.value) draft.value = ''
-  await d.send(text)
+const toast = computed(() => notifications.value[0])
+function openCustomization() {
+  settings.value = false
+  customize.value = true
+}
+async function finishOnboarding(
+  value: Preferences,
+  chosenModel: string,
+  keepHistory: boolean,
+  install: boolean,
+) {
+  d.savePreferences(value)
+  remember.value = keepHistory
+  model.value = chosenModel
+  customize.value = false
+  d.notify('Your space is ready', 'You can change these preferences in Settings.')
+  if (!models.value.some((m) => m.name === chosenModel)) {
+    settings.value = true
+    if (install) await d.download(chosenModel)
+  }
   await nextTick()
   input.value?.focus()
 }
+
+async function send() {
+  const text =
+    draft.value.trim() ||
+    (attachments.value.some((a) => a.kind === 'image')
+      ? 'Describe the attached image.'
+      : attachments.value.length
+        ? 'Summarize the attached documents.'
+        : '')
+  if (!text || busy.value || readingAttachment.value) return
+  const before = current.value?.messages.length || 0
+  const task = d.send(text, [...attachments.value])
+  if ((current.value?.messages.length || 0) > before) {
+    draft.value = ''
+    attachments.value = []
+  }
+  await task
+  await nextTick()
+  input.value?.focus()
+}
+async function attach(event: Event, kind: Attachment['kind']) {
+  const target = event.target as HTMLInputElement
+  const files = Array.from(target.files || [])
+  target.value = ''
+  if (busy.value || readingAttachment.value) return
+  const selectedModel = model.value
+  readingAttachment.value = true
+  try {
+    for (const file of files) {
+      if (attachments.value.length >= 3) throw new Error('Attach up to three files per message.')
+      if (kind === 'image' && attachments.value.some((a) => a.kind === 'image'))
+        throw new Error('Attach one image per message.')
+      const attachment = await readAttachment(file, kind)
+      if (model.value !== selectedModel)
+        throw new Error('The model changed. Choose your attachment again.')
+      attachments.value.push(attachment)
+    }
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    readingAttachment.value = false
+  }
+}
+watch(model, () => {
+  const kept = attachments.value.filter((a) =>
+    a.kind === 'image' ? activeModel.value?.images : activeModel.value?.documents,
+  )
+  if (kept.length !== attachments.value.length)
+    d.notify('Attachments removed', 'The selected model does not support them.', 'info')
+  attachments.value = kept
+})
 function choosePrompt(prompt: string) {
   draft.value = prompt
   input.value?.focus()
@@ -148,6 +207,7 @@ async function copy(id: string, text: string) {
   try {
     await navigator.clipboard.writeText(text)
     copied.value = id
+    d.notify('Response copied')
     setTimeout(() => {
       copied.value = ''
     }, 1800)
@@ -156,6 +216,7 @@ async function copy(id: string, text: string) {
   }
 }
 function keydown(event: KeyboardEvent) {
+  if (!onboarded.value || customize.value) return
   if (event.key === 'Escape') {
     if (settings.value) settings.value = false
     else void windowAction('hide')
@@ -388,16 +449,46 @@ watch(currentId, async () => {
               <div v-if="message.role === 'assistant'" class="message-author">
                 Defrag <span>LOCAL</span>
               </div>
-              <div v-if="message.role === 'user'" class="user-text">{{ message.content }}</div>
-              <MarkdownMessage v-else-if="message.content" :content="message.content" />
-              <div v-else-if="message.state === 'streaming'" class="thinking">
-                <span /><span /><span /><small>Making a little sense of it…</small>
+              <div v-if="message.role === 'user'" class="user-text">
+                {{ message.content }}
+                <div v-if="message.attachments?.length" class="message-attachments">
+                  <div v-for="attachment in message.attachments" :key="attachment.id">
+                    <img
+                      v-if="attachment.kind === 'image' && attachment.dataUrl"
+                      :src="attachment.dataUrl"
+                      :alt="attachment.name"
+                    /><span>{{ attachment.name }}</span>
+                  </div>
+                </div>
               </div>
-              <div v-else class="message-empty">
-                {{
-                  message.state === 'error' ? 'Couldn’t finish this response.' : 'Response stopped.'
-                }}
-              </div>
+              <template v-else>
+                <ThoughtLine
+                  v-if="message.state === 'streaming' || message.thoughtSeconds != null"
+                  class="conversation-thought"
+                  :working="message.state === 'streaming' && !message.content"
+                  :label="thinkingLabel"
+                  :done-label="
+                    message.state === 'error'
+                      ? 'Interrupted after'
+                      : message.state === 'stopped'
+                        ? 'Stopped after'
+                        : 'Prepared in'
+                  "
+                  :elapsed="message.thoughtSeconds"
+                  :font-size="13"
+                  :collapsible="false"
+                  color="#a8a8a8"
+                  @settle="(seconds: number) => (message.thoughtSeconds ??= seconds)"
+                />
+                <MarkdownMessage v-if="message.content" :content="message.content" />
+                <div v-else-if="message.state !== 'streaming'" class="message-empty">
+                  {{
+                    message.state === 'error'
+                      ? 'Couldn’t finish this response.'
+                      : 'Response stopped.'
+                  }}
+                </div>
+              </template>
               <div
                 v-if="message.role === 'assistant' && message.state !== 'streaming'"
                 class="message-tools"
@@ -441,6 +532,21 @@ watch(currentId, async () => {
           </button>
         </div>
         <form class="composer" @submit.prevent="send">
+          <div v-if="attachments.length" class="attachment-list">
+            <div v-for="attachment in attachments" :key="attachment.id" class="attachment-chip">
+              <ImageIcon v-if="attachment.kind === 'image'" :size="14" /><Paperclip
+                v-else
+                :size="14"
+              /><span>{{ attachment.name }}</span
+              ><button
+                type="button"
+                :aria-label="`Remove ${attachment.name}`"
+                @click="attachments = attachments.filter((a) => a.id !== attachment.id)"
+              >
+                <X :size="13" />
+              </button>
+            </div>
+          </div>
           <label class="sr-only" for="prompt">Message Defrag AI</label
           ><textarea
             id="prompt"
@@ -452,7 +558,47 @@ watch(currentId, async () => {
             @keydown.enter="onEnter"
           />
           <div class="composer-bottom">
-            <span class="composer-label"><Fingerprint :size="14" /> Your thoughts stay local</span>
+            <div class="composer-attachments">
+              <template v-if="ready && activeModel?.documents"
+                ><input
+                  ref="documentInput"
+                  type="file"
+                  class="sr-only"
+                  :accept="DOCUMENT_ACCEPT"
+                  aria-label="Document file"
+                  @change="attach($event, 'document')" /><button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Attach document"
+                  title="Attach PDF, DOCX, or text"
+                  :disabled="busy || readingAttachment"
+                  @click="documentInput?.click()"
+                >
+                  <Paperclip :size="16" /></button
+              ></template>
+              <template v-if="ready && activeModel?.images"
+                ><input
+                  ref="imageInput"
+                  type="file"
+                  class="sr-only"
+                  :accept="IMAGE_ACCEPT"
+                  aria-label="Image file"
+                  @change="attach($event, 'image')" /><button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Attach image"
+                  title="Attach an image"
+                  :disabled="busy || readingAttachment"
+                  @click="imageInput?.click()"
+                >
+                  <ImageIcon :size="16" /></button
+              ></template>
+              <span class="composer-label"
+                ><Fingerprint :size="12" />{{
+                  readingAttachment ? 'Reading attachment…' : 'Your thoughts stay local'
+                }}</span
+              >
+            </div>
             <div class="composer-actions">
               <span>{{ busy ? 'Thinking locally' : 'Shift + Enter for a new line' }}</span><button
                 v-if="busy"
@@ -466,7 +612,7 @@ watch(currentId, async () => {
                 v-else
                 type="submit"
                 class="send-button"
-                :disabled="!draft.trim()"
+                :disabled="(!draft.trim() && !attachments.length) || readingAttachment"
                 aria-label="Send message"
               >
                 <ArrowUp :size="19" />
@@ -499,212 +645,35 @@ watch(currentId, async () => {
       @leave-cancelled="motion.cancel"
     >
       <div v-if="settings" class="modal-backdrop" @click.self="settings = false">
-        <section
-          class="settings-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="settings-title"
-          @keydown.tab="trapFocus"
-        >
-          <header class="modal-header">
-            <div>
-              <span class="eyebrow">MAKE YOURSELF AT HOME</span>
-              <h2 id="settings-title">Your workspace</h2>
-            </div>
-            <button
-              class="icon-button"
-              aria-label="Close settings"
-              autofocus
-              @click="settings = false"
-            >
-              <X :size="19" />
-            </button>
-          </header>
-          <div class="settings-content">
-            <div v-if="error" class="error-message" role="alert">{{ error }}</div>
-            <div class="section-label"><Cpu :size="15" />LOCAL INTELLIGENCE</div>
-            <div class="runtime-status">
-              <div>
-                <strong>llama.cpp · CPU runtime</strong>
-                <p>
-                  {{
-                    online
-                      ? 'Ready. Models load automatically when you send a message.'
-                      : 'Run Hugging Face GGUF models on this computer.'
-                  }}
-                </p>
-              </div>
-              <span class="status-pill" :class="{ connected: online }"
-                ><i class="dot" :class="{ online }" />{{ online ? 'Ready' : 'Not set up' }}</span
-              >
-            </div>
-            <div v-if="!online" class="engine-setup">
-              <p>Install the runtime and your first Hugging Face model:</p>
-              <code>pnpm ai:setup</code>
-              <p>No Python, CUDA, account, or token required.</p>
-              <div class="flex gap-2">
-                <button
-                  class="secondary-button"
-                  :disabled="!native || connecting"
-                  @click="d.startEngine()"
-                >
-                  <Terminal :size="14" />{{ connecting ? 'Checking…' : 'Check runtime' }}</button
-                ><button
-                  class="secondary-button"
-                  :disabled="!native || connecting"
-                  @click="d.refresh()"
-                >
-                  <RefreshCw :size="14" />Refresh
-                </button>
-              </div>
-            </div>
-            <div v-if="models.length" class="installed-models">
-              <label for="active-model">Active model</label
-              ><select id="active-model" v-model="model" :disabled="busy">
-                <option v-for="installed in models" :key="installed.name" :value="installed.name">
-                  {{ installed.name }}
-                </option>
-              </select>
-            </div>
-            <div class="model-library">
-              <div v-for="item in library" :key="item.name" class="model-row">
-                <div class="model-icon"><HardDrive :size="17" /></div>
-                <div class="model-info">
-                  <strong
-                    >{{ item.label
-                    }}<span v-if="item.tag" class="model-tag">{{ item.tag }}</span></strong
-                  ><span>{{ item.description }} · ~{{ item.size }}</span>
-                </div>
-                <button
-                  v-if="models.some((m) => m.name === item.name)"
-                  class="model-select"
-                  :class="{ chosen: model === item.name }"
-                  :disabled="busy"
-                  @click="model = item.name"
-                >
-                  <Check :size="14" />{{ model === item.name ? 'Active' : 'Use' }}</button
-                ><button
-                  v-else
-                  class="download-button"
-                  :disabled="!native || !online || !!downloading"
-                  :aria-label="`Download ${item.label}`"
-                  @click="d.download(item.name)"
-                >
-                  <Download :size="15" />
-                </button>
-              </div>
-            </div>
-            <div v-if="downloading" class="download-progress">
-              <div>
-                <span>{{ downloading }} · {{ downloadStatus }}</span
-                ><button @click="d.cancelDownload()">Cancel</button>
-              </div>
-              <progress :value="downloadPercent" max="100" /><small
-                >{{ downloadPercent }}% · Downloads resume if interrupted.</small
-              >
-            </div>
-            <p class="setting-caption">
-              Downloaded directly from Hugging Face and verified with SHA-256. Models need internet
-              once; chat runs offline using llama.cpp. No hosted inference.
-            </p>
-            <p v-if="modelDir" class="setting-caption model-path">Model files: {{ modelDir }}</p>
-
-            <div class="section-label section-gap"><ShieldCheck :size="15" />PRIVACY & WINDOW</div>
-            <div class="setting-row">
-              <div>
-                <strong>Capture shield</strong>
-                <p>
-                  {{
-                    protection.active
-                      ? 'Windows reports capture exclusion active (0x11).'
-                      : 'Protect this window from supported screen captures.'
-                  }}
-                </p>
-              </div>
-              <button
-                role="switch"
-                :aria-checked="protection.active"
-                aria-label="Capture shield"
-                class="toggle"
-                :class="{ on: protection.active }"
-                :disabled="!native || !protection.supported"
-                @click="d.setProtection(!protection.active)"
-              >
-                <span />
-              </button>
-            </div>
-            <p class="privacy-explanation">
-              Uses Windows display affinity. Some recording tools and privileged monitoring can
-              still capture it. The app remains visible in Task Manager. Test with your own
-              screen-sharing tool before relying on it.
-            </p>
-            <div class="setting-row">
-              <div>
-                <strong>Always on top</strong>
-                <p>Keep your thinking space within reach.</p>
-              </div>
-              <button
-                role="switch"
-                :aria-checked="pinned"
-                aria-label="Always on top"
-                class="toggle"
-                :class="{ on: pinned }"
-                :disabled="!native"
-                @click="d.togglePin()"
-              >
-                <span />
-              </button>
-            </div>
-            <div class="setting-row">
-              <div>
-                <strong>Remember conversations</strong>
-                <p>
-                  {{
-                    remember
-                      ? 'Saved unencrypted in this Windows user’s app data.'
-                      : 'Off by default. Chats stay in memory until you quit.'
-                  }}
-                </p>
-              </div>
-              <button
-                role="switch"
-                :aria-checked="remember"
-                aria-label="Remember conversations"
-                class="toggle"
-                :class="{ on: remember }"
-                @click="remember = !remember"
-              >
-                <span />
-              </button>
-            </div>
-            <div class="setting-row">
-              <div>
-                <strong>Clear all conversations</strong>
-                <p>Remove this session’s chats and saved history.</p>
-              </div>
-              <button class="clear-button" :disabled="busy" @click="d.clearHistory()">
-                <Trash2 :size="14" />Clear
-              </button>
-            </div>
-            <div class="shortcut-guide">
-              <EyeOff :size="17" />
-              <div>
-                <strong>Your space, one shortcut away.</strong>
-                <p>
-                  <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> shows or hides the window.
-                  Escape hides it too. Quit from the system tray.
-                </p>
-                <p v-if="protection.shortcutError" class="shortcut-error">
-                  Shortcut unavailable: {{ protection.shortcutError }}. Use the tray menu.
-                </p>
-              </div>
-            </div>
-          </div>
-          <footer class="modal-footer">
-            <span>Defrag AI · v0.1.1</span><span>A little less noise.</span>
-          </footer>
-        </section>
+        <SettingsPanel :state="d" @close="settings = false" @customize="openCustomization" />
       </div>
     </Transition>
+    <Onboarding
+      v-if="!onboarded || customize"
+      :preferences="preferences"
+      :available-models="library"
+      :selected-model="model"
+      :remember="remember"
+      :installed="models.map((m) => m.name)"
+      :can-download="native && online"
+      :downloading="!!downloading"
+      @complete="finishOnboarding"
+    />
+    <SwipeToast
+      v-if="toast"
+      :key="toast.id"
+      :open="true"
+      :title="toast.title"
+      :description="toast.description"
+      :duration="toast.kind === 'error' ? 10000 : 4500"
+      :fuse-color="toast.kind === 'error' ? '#f0a4a4' : '#c6c6c6'"
+      background="#272727"
+      close-button
+      @close="d.dismissNotification(toast.id)"
+    >
+      <template #icon
+        ><X v-if="toast.kind === 'error'" :size="18" /><Check v-else :size="18"
+      /></template>
+    </SwipeToast>
   </div>
 </template>

@@ -1,6 +1,21 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import type { Conversation } from '~/utils/chat'
-import { contextMessages, conversationTitle, readConversations } from '~/utils/chat'
+import {
+  contextMessages,
+  conversationTitle,
+  readConversations,
+  storedConversations,
+} from '~/utils/chat'
+import { DEFAULT_PREFERENCES, readPreferences, type Preferences } from '~/utils/preferences'
+import { modelLibrary, type DeviceProfile } from '~/utils/models'
+import {
+  MEMORY_LIMIT,
+  MEMORY_TEXT_LIMIT,
+  readMemories,
+  rememberRequest,
+  type Memory,
+} from '~/utils/memory'
+import type { Attachment } from '~/utils/attachments'
 
 type Model = { name: string; size: number; details?: { parameter_size?: string } }
 type Protection = {
@@ -25,6 +40,12 @@ export function useDefrag() {
   const currentId = ref('')
   const current = computed(() => conversations.value.find((c) => c.id === currentId.value))
   const models = ref<Model[]>([])
+  const device = ref<DeviceProfile | null>(null)
+  const compatible = ref<string[]>([])
+  const library = computed(() => modelLibrary.filter((m) => compatible.value.includes(m.id)))
+  const activeModel = computed(() => library.value.find((m) => m.id === model.value))
+  const memories = ref<Memory[]>([])
+  const memoryEnabled = ref(true)
   const model = ref('qwen3:1.7b')
   const online = ref(false)
   const modelDir = ref('')
@@ -43,13 +64,97 @@ export function useDefrag() {
   const downloadStatus = ref('')
   const downloadPercent = ref(0)
   const speed = ref('')
+  const thinkingLabel = ref('Thinking locally…')
+  const preferences = ref<Preferences>({ ...DEFAULT_PREFERENCES })
+  const onboarded = ref(true)
+  const notifications = ref<
+    { id: string; title: string; description: string; kind: 'success' | 'error' | 'info' }[]
+  >([])
   let chatRequest = ''
   let pullRequest = ''
   let timer: ReturnType<typeof setInterval> | undefined
 
   function fail(e: unknown) {
     error.value = String(e)
+      .replace(/https?:\/\/[^\s)]+/g, '[model service]')
+      .replace(/hugging\s*face|huggingface/gi, 'model service')
   }
+  function saveMemories(next: Memory[]) {
+    try {
+      localStorage.setItem('defrag.memories', JSON.stringify(next))
+      memories.value = next
+      return true
+    } catch {
+      fail('Could not save memory on this device.')
+      return false
+    }
+  }
+  function addMemory(text: string, important = false) {
+    text = text.trim()
+    if (!text || text.length > MEMORY_TEXT_LIMIT) {
+      fail('Keep each memory between 1 and 240 characters.')
+      return false
+    }
+    const existing = memories.value.find((m) => m.text.toLowerCase() === text.toLowerCase())
+    if (existing) return true
+    const next = [...memories.value]
+    if (next.length >= MEMORY_LIMIT) {
+      const oldest = next.filter((m) => !m.important).sort((a, b) => a.createdAt - b.createdAt)[0]
+      if (!oldest) {
+        fail('All 50 memories are pinned. Unpin or delete a memory first.')
+        return false
+      }
+      next.splice(
+        next.findIndex((m) => m.id === oldest.id),
+        1,
+      )
+    }
+    next.push({
+      id: crypto.randomUUID(),
+      text,
+      important,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+    if (!saveMemories(next)) return false
+    notify('Memory saved', 'You can edit or remove it in Settings → Memories.')
+    return true
+  }
+  function updateMemory(id: string, text: string, important: boolean) {
+    text = text.trim()
+    if (!text || text.length > MEMORY_TEXT_LIMIT)
+      return fail('Keep each memory between 1 and 240 characters.')
+    saveMemories(
+      memories.value.map((m) =>
+        m.id === id ? { ...m, text, important, updatedAt: Date.now() } : m,
+      ),
+    )
+  }
+  function deleteMemory(id: string) {
+    saveMemories(memories.value.filter((m) => m.id !== id))
+  }
+  function clearMemories() {
+    if (saveMemories([])) notify('Saved memories cleared')
+  }
+  function notify(title: string, description = '', kind: 'success' | 'error' | 'info' = 'success') {
+    notifications.value.push({ id: crypto.randomUUID(), title, description, kind })
+    if (notifications.value.length > 6) notifications.value.splice(1, 1)
+  }
+  function dismissNotification(id: string) {
+    notifications.value = notifications.value.filter((item) => item.id !== id)
+  }
+  function savePreferences(value: Preferences) {
+    preferences.value = { ...value }
+    onboarded.value = true
+    try {
+      localStorage.setItem('defrag.preferences', JSON.stringify({ version: 1, ...value }))
+    } catch {
+      fail('Preferences could not be saved. They will apply for this session.')
+    }
+  }
+  watch(error, (value) => {
+    if (value) notify('Something needs attention', value, 'error')
+  })
   function newChat() {
     if (busy.value) return
     const empty = conversations.value.find((c) => !c.messages.length)
@@ -87,13 +192,24 @@ export function useDefrag() {
     if (!native.value) return
     if (!silent) connecting.value = true
     try {
-      const status = await invoke<{ ready: boolean; models: Model[]; modelDir: string }>(
-        'engine_status',
-      )
+      const status = await invoke<{
+        ready: boolean
+        models: Model[]
+        modelDir: string
+        device: DeviceProfile
+        compatible: string[]
+      }>('engine_status')
       models.value = status.models
+      device.value = status.device
+      compatible.value = status.compatible
       online.value = status.ready
       modelDir.value = status.modelDir
-      if (models.value.length && !models.value.some((m) => m.name === model.value))
+      if (
+        !busy.value &&
+        !downloading.value &&
+        models.value.length &&
+        !models.value.some((m) => m.name === model.value)
+      )
         model.value = models.value[0]!.name
     } catch (e) {
       online.value = false
@@ -117,7 +233,7 @@ export function useDefrag() {
       connecting.value = false
     }
   }
-  async function send(text: string) {
+  async function send(text: string, attachments: Attachment[] = []) {
     if (!text.trim() || busy.value) return
     error.value = ''
     if (!native.value) {
@@ -125,19 +241,54 @@ export function useDefrag() {
       return
     }
     if (!online.value || !models.value.some((m) => m.name === model.value)) {
-      error.value = 'Set up llama.cpp and download a Hugging Face model in Settings first.'
+      error.value = 'Download a compatible local model in Settings first.'
       return
     }
+    if (attachments.some((a) => a.kind === 'image') && !activeModel.value?.images)
+      return fail('Select an image-capable model before attaching images.')
+    if (attachments.some((a) => a.kind === 'document') && !activeModel.value?.documents)
+      return fail('This model does not support documents.')
     if (!current.value) newChat()
     const conversation = current.value!
+    const userMessage = {
+      id: crypto.randomUUID(),
+      role: 'user' as const,
+      content: text.trim(),
+      state: 'complete' as const,
+      attachments,
+    }
+    let context
+    try {
+      context = contextMessages(
+        [...conversation.messages, userMessage],
+        preferences.value,
+        memoryEnabled.value ? memories.value : [],
+        activeModel.value?.contextSize || 8192,
+        !!activeModel.value?.images,
+      )
+    } catch (e) {
+      fail(e)
+      return
+    }
+    if (
+      activeModel.value?.images &&
+      !context.some(
+        (m) => Array.isArray(m.content) && m.content.some((part) => part.type === 'image_url'),
+      )
+    ) {
+      fail('Attach an image to use this vision model, or select a text model.')
+      return
+    }
+    const toRemember = memoryEnabled.value ? rememberRequest(text) : null
+    if (toRemember && !addMemory(toRemember)) return
     conversation.messages.push({
       id: crypto.randomUUID(),
       role: 'user',
       content: text.trim(),
       state: 'complete',
+      attachments,
     })
     if (conversation.messages.length === 1) conversation.title = conversationTitle(text)
-    const context = contextMessages(conversation.messages)
     const assistantId = crypto.randomUUID()
     conversation.messages.push({
       id: assistantId,
@@ -147,12 +298,14 @@ export function useDefrag() {
     })
     const assistant = () => conversation.messages.find((m) => m.id === assistantId)!
     busy.value = true
+    thinkingLabel.value = 'Preparing local model…'
     speed.value = ''
     const id = crypto.randomUUID()
     chatRequest = id
     const channel = new Channel<Frame>()
     channel.onmessage = (frame) => {
       if (chatRequest !== id) return
+      if (frame.status) thinkingLabel.value = frame.status
       assistant().content += frame.message?.content || ''
       if (frame.done) {
         if (frame.eval_count && frame.eval_duration)
@@ -202,7 +355,10 @@ export function useDefrag() {
     try {
       await invoke('pull_model', { requestId: id, model: name, onEvent: channel })
       await refresh(true)
-      if (complete || models.value.some((m) => m.name === name)) model.value = name
+      if (complete || models.value.some((m) => m.name === name)) {
+        if (!busy.value) model.value = name
+        notify('Model installed', `${name} is verified and ready to use offline.`)
+      } else notify('Download paused', 'Choose Download again to resume.', 'info')
     } catch (e) {
       fail(e)
     } finally {
@@ -218,6 +374,11 @@ export function useDefrag() {
     if (!native.value) return
     try {
       protection.value = await invoke<Protection>('set_capture_protection', { enabled })
+      notify(
+        protection.value.active ? 'Capture shield enabled' : 'Capture shield is off',
+        '',
+        'info',
+      )
     } catch (e) {
       fail(e)
     }
@@ -227,6 +388,7 @@ export function useDefrag() {
     try {
       await invoke('set_always_on_top', { enabled: !pinned.value })
       pinned.value = !pinned.value
+      notify(pinned.value ? 'Window pinned' : 'Window unpinned', '', 'info')
     } catch (e) {
       fail(e)
     }
@@ -236,12 +398,18 @@ export function useDefrag() {
     conversations.value = []
     localStorage.removeItem('defrag.history')
     newChat()
+    notify('Conversations cleared')
   }
 
   onMounted(async () => {
     native.value = isTauri()
     try {
       remember.value = localStorage.getItem('defrag.remember') === 'true'
+      memories.value = readMemories(localStorage.getItem('defrag.memories'))
+      memoryEnabled.value = localStorage.getItem('defrag.memoryEnabled') !== 'false'
+      const saved = readPreferences(localStorage.getItem('defrag.preferences'))
+      onboarded.value = !!saved
+      preferences.value = saved || { ...DEFAULT_PREFERENCES }
       model.value = localStorage.getItem('defrag.model') || model.value
       if (remember.value)
         conversations.value = readConversations(localStorage.getItem('defrag.history'))
@@ -274,7 +442,10 @@ export function useDefrag() {
         localStorage.setItem('defrag.remember', String(remember.value))
         localStorage.setItem('defrag.model', model.value)
         if (remember.value)
-          localStorage.setItem('defrag.history', JSON.stringify(conversations.value))
+          localStorage.setItem(
+            'defrag.history',
+            JSON.stringify(storedConversations(conversations.value)),
+          )
         else localStorage.removeItem('defrag.history')
       } catch {
         error.value = 'Could not save local history. Storage may be full.'
@@ -282,6 +453,13 @@ export function useDefrag() {
     },
     { deep: true },
   )
+  watch(memoryEnabled, (value) => {
+    try {
+      localStorage.setItem('defrag.memoryEnabled', String(value))
+    } catch {
+      fail('Could not save the memory preference.')
+    }
+  })
   onUnmounted(() => {
     if (timer) clearInterval(timer)
   })
@@ -292,6 +470,15 @@ export function useDefrag() {
     currentId,
     current,
     models,
+    device,
+    library,
+    activeModel,
+    memories,
+    memoryEnabled,
+    addMemory,
+    updateMemory,
+    deleteMemory,
+    clearMemories,
     model,
     online,
     connecting,
@@ -304,6 +491,13 @@ export function useDefrag() {
     downloadStatus,
     downloadPercent,
     speed,
+    thinkingLabel,
+    preferences,
+    onboarded,
+    notifications,
+    notify,
+    dismissNotification,
+    savePreferences,
     modelDir,
     newChat,
     selectChat,

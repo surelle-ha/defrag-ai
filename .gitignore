@@ -9,3 +9,5 @@ src-tauri/runtime/
 *.log
 .DS_Store
 work/
+
+.husky/_/

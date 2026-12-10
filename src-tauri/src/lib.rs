@@ -1,4 +1,5 @@
 mod ai;
+mod device;
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{

@@ -11,3 +11,6 @@
 *.png binary
 *.ico binary
 *.icns binary
+
+*.yml text eol=lf
+.husky/* text eol=lf

@@ -1,4 +1,4 @@
-param([ValidateSet('qwen3:0.6b', 'qwen3:1.7b', 'qwen3:4b')][string]$Model = 'qwen3:0.6b', [switch]$RuntimeOnly)
+param([string]$Model = 'qwen3:0.6b', [switch]$RuntimeOnly)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -32,12 +32,19 @@ if ($RuntimeOnly) { Write-Output 'llama.cpp runtime ready.'; exit 0 }
 
 $catalog = Get-Content -LiteralPath (Join-Path $projectRoot 'models.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $entry = $catalog | Where-Object id -EQ $Model
+if (!$entry) { throw "Unknown model '$Model'. Choose one of: $($catalog.id -join ', ')" }
+$modelLabel = $entry.label
+$assets = @($entry)
+if ($entry.projection) {
+    $assets += [PSCustomObject]@{ file=$entry.projection.file; size=$entry.projection.size; sha256=$entry.projection.sha256; repo=$entry.repo; revision=$entry.revision; label="$modelLabel image adapter" }
+}
+foreach ($entry in $assets) {
 $modelDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'com.defragai.desktop\models'
 New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
 $target = Join-Path $modelDir $entry.file
 $partial = "$target.part"
 if (!(Test-Path -LiteralPath $target)) {
-    Write-Output "Downloading $($entry.label) directly from Hugging Face ($([Math]::Round($entry.size / 1MB)) MB)..."
+    Write-Output "Downloading $($entry.label) from the model library ($([Math]::Round($entry.size / 1MB)) MB)..."
     if ((Test-Path -LiteralPath $partial) -and (Get-Item -LiteralPath $partial).Length -gt $entry.size) { Remove-Item -LiteralPath $partial }
     if (!(Test-Path -LiteralPath $partial) -or (Get-Item -LiteralPath $partial).Length -lt $entry.size) {
         & curl.exe --fail --location --retry 3 --continue-at - --output $partial "https://huggingface.co/$($entry.repo)/resolve/$($entry.revision)/$($entry.file)"
@@ -52,4 +59,5 @@ if (!(Test-Path -LiteralPath $target)) {
     throw "Existing model failed verification: $target"
 }
 [IO.File]::WriteAllText("$target.verified", $entry.sha256)
-Write-Output "Ready: $($entry.label). Run pnpm desktop."
+}
+Write-Output "Ready: $modelLabel. Run pnpm desktop."

@@ -1,0 +1,400 @@
+<script setup lang="ts">
+import { Check, Download, X, Cpu, Pin, Trash2 } from '@lucide/vue'
+import type { useDefrag } from '~/composables/useDefrag'
+const props = defineProps<{ state: ReturnType<typeof useDefrag> }>()
+const emit = defineEmits<{ close: []; customize: [] }>()
+const d = props.state
+const {
+  native,
+  online,
+  models,
+  model,
+  library,
+  device,
+  busy,
+  downloading,
+  downloadStatus,
+  downloadPercent,
+  error,
+  preferences,
+  protection,
+  pinned,
+  remember,
+  memories,
+  memoryEnabled,
+} = d
+const category = ref('models')
+const capability = ref('all')
+const memoryDraft = ref('')
+const edits = reactive<Record<string, string>>({})
+const panel = ref<HTMLElement>()
+const items = [
+  {
+    label: 'Workspace',
+    children: [
+      { value: 'models', label: 'Models & device' },
+      { value: 'preferences', label: 'Preferences' },
+      { value: 'memories', label: 'Memories' },
+    ],
+  },
+  {
+    label: 'Privacy',
+    children: [
+      { value: 'window', label: 'Window & capture' },
+      { value: 'history', label: 'Conversations' },
+    ],
+  },
+]
+const title = computed(
+  () =>
+    items.flatMap((i) => i.children).find((i) => i.value === category.value)?.label || 'Settings',
+)
+const filtered = computed(() =>
+  library.value.filter((m) =>
+    capability.value === 'images'
+      ? m.images
+      : capability.value === 'documents'
+        ? m.documents
+        : true,
+  ),
+)
+const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`
+function addMemory() {
+  if (d.addMemory(memoryDraft.value)) memoryDraft.value = ''
+}
+function trap(event: KeyboardEvent) {
+  const nodes = Array.from(
+    panel.value?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)',
+    ) || [],
+  )
+  if (event.shiftKey && document.activeElement === nodes[0]) {
+    event.preventDefault()
+    nodes.at(-1)?.focus()
+  } else if (!event.shiftKey && document.activeElement === nodes.at(-1)) {
+    event.preventDefault()
+    nodes[0]?.focus()
+  }
+}
+onMounted(() =>
+  nextTick(() => panel.value?.querySelector<HTMLElement>('[aria-label="Close settings"]')?.focus()),
+)
+</script>
+
+<template>
+  <section
+    ref="panel"
+    class="settings-modal settings-categories"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="settings-title"
+    @keydown.tab="trap"
+  >
+    <header class="modal-header">
+      <div>
+        <span class="eyebrow">YOUR WORKSPACE</span>
+        <h2 id="settings-title">Settings</h2>
+      </div>
+      <button class="icon-button" aria-label="Close settings" @click="emit('close')">
+        <X :size="18" />
+      </button>
+    </header>
+    <div class="settings-layout">
+      <aside class="settings-nav">
+        <BranchedMenu
+          :items="items"
+          :default-open="[0, 1]"
+          default-active="models"
+          :width="190"
+          :row-height="34"
+          :font-size="12"
+          :indent="26"
+          :trunk="8"
+          @select="(value: string) => (category = value)"
+        />
+      </aside>
+      <div class="settings-content" :key="category">
+        <h3 class="settings-category-title">{{ title }}</h3>
+        <div v-if="error" class="error-message" role="alert">
+          {{ error
+          }}<button aria-label="Dismiss error" @click="error = ''"><X :size="14" /></button>
+        </div>
+        <template v-if="category === 'models'">
+          <div v-if="device" class="device-summary">
+            <Cpu :size="17" />
+            <div>
+              <strong>{{ device.class }} device · {{ gb(device.totalRam) }} RAM</strong
+              ><span>{{ device.cpu }} · {{ device.cores }} threads</span
+              ><span
+                >{{ gb(device.availableRam) }} available RAM · {{ gb(device.freeDisk) }} free
+                storage</span
+              >
+            </div>
+          </div>
+          <p class="setting-caption">
+            Only models that fit this device’s CPU, total RAM, and available storage are shown. Free
+            memory is checked again before loading.
+          </p>
+          <div v-if="!native" class="setting-caption">
+            Open the desktop app to detect your device and select compatible models.
+          </div>
+          <div v-else-if="!online" class="engine-setup">
+            <p>The local engine needs to be installed.</p>
+            <button class="secondary-button" @click="d.startEngine()">Check setup</button>
+          </div>
+          <div v-if="models.length" class="installed-models">
+            <label for="active-model">Active model</label
+            ><select id="active-model" v-model="model" :disabled="busy">
+              <option v-for="m in models" :key="m.name" :value="m.name">
+                {{ library.find((item) => item.id === m.name)?.label || m.name }}
+              </option>
+            </select>
+          </div>
+          <div class="capability-filters" role="group" aria-label="Model capabilities">
+            <button
+              v-for="filter in [
+                { id: 'all', label: 'All compatible' },
+                { id: 'documents', label: 'Documents' },
+                { id: 'images', label: 'Images' },
+              ]"
+              :key="filter.id"
+              :aria-pressed="capability === filter.id"
+              @click="capability = filter.id"
+            >
+              {{ filter.label }}
+            </button>
+          </div>
+          <div class="model-library">
+            <div v-for="item in filtered" :key="item.id" class="model-row">
+              <div class="model-info">
+                <strong
+                  >{{ item.label
+                  }}<span v-if="item.tag" class="model-tag">{{ item.tag }}</span></strong
+                ><span>{{ item.description }}</span
+                ><span class="model-capabilities"
+                  ><b v-if="item.documents">Documents</b><b v-if="item.images">Images</b
+                  ><span>{{ item.sizeLabel }} · {{ item.minRamGb }} GB RAM minimum</span></span
+                >
+              </div>
+              <button
+                v-if="models.some((m) => m.name === item.id)"
+                class="model-select"
+                :class="{ chosen: model === item.id }"
+                :disabled="busy"
+                :aria-label="`Use ${item.label}`"
+                @click="model = item.id"
+              >
+                <Check :size="14" />{{ model === item.id ? 'Active' : 'Use' }}</button
+              ><button
+                v-else
+                class="download-button"
+                :disabled="!native || !online || !!downloading"
+                :aria-label="`Download ${item.label}`"
+                @click="d.download(item.id)"
+              >
+                <Download :size="15" />
+              </button>
+            </div>
+          </div>
+          <p v-if="!filtered.length" class="setting-caption">
+            No models match this capability and this device’s requirements.
+          </p>
+          <div v-if="downloading" class="download-progress">
+            <div>
+              <span>{{ downloading }} · {{ downloadStatus }}</span
+              ><button @click="d.cancelDownload()">Cancel</button>
+            </div>
+            <progress :value="downloadPercent" max="100" /><small
+              >{{ downloadPercent }}% · Interrupted downloads can resume.</small
+            >
+          </div>
+          <p class="setting-caption">
+            Model files are verified before use. Downloads need internet; conversations run on your
+            device.
+          </p>
+        </template>
+        <template v-else-if="category === 'preferences'">
+          <div class="setting-row">
+            <div>
+              <strong>Make this space yours</strong>
+              <p>{{ preferences.useCase }} · {{ preferences.responseStyle }} answers</p>
+            </div>
+            <button class="secondary-button" :disabled="busy" @click="emit('customize')">
+              Customize
+            </button>
+          </div>
+          <p class="setting-caption">
+            Choose your main use, answer style, starter model, and conversation history preference.
+          </p>
+        </template>
+        <template v-else-if="category === 'memories'">
+          <div class="setting-row">
+            <div>
+              <strong>Use saved memories</strong>
+              <p>Keep personal context across conversations.</p>
+            </div>
+            <button
+              role="switch"
+              aria-label="Use saved memories"
+              :aria-checked="memoryEnabled"
+              class="toggle"
+              :class="{ on: memoryEnabled }"
+              @click="memoryEnabled = !memoryEnabled"
+            >
+              <span />
+            </button>
+          </div>
+          <p class="setting-caption">
+            Say “Remember that my name is …” or add a memory here. Memories are stored locally,
+            separately from chat history. Turning this off stops saving from chat and excludes
+            memories from replies; existing entries remain editable.
+          </p>
+          <p class="setting-caption">
+            {{ memories.length }} / 50 memories. Pin important facts to prioritize them. Other
+            entries use newest first; the oldest unpinned entry is replaced when full. At most 512
+            tokens of context is reserved for memory (less on smaller models).
+          </p>
+          <form class="memory-add" @submit.prevent="addMemory">
+            <label class="sr-only" for="memory-draft">New memory</label
+            ><input
+              id="memory-draft"
+              v-model="memoryDraft"
+              maxlength="240"
+              placeholder="Something you’d like me to remember…"
+            /><button class="secondary-button" :disabled="!memoryDraft.trim()">Add</button>
+          </form>
+          <div v-for="memory in memories" :key="memory.id" class="memory-item">
+            <textarea
+              :aria-label="`Memory ${memory.text}`"
+              :value="edits[memory.id] ?? memory.text"
+              maxlength="240"
+              rows="2"
+              @input="edits[memory.id] = ($event.target as HTMLTextAreaElement).value"
+            />
+            <div>
+              <button
+                :aria-label="`Pin memory ${memory.text}`"
+                :aria-pressed="memory.important"
+                class="icon-button"
+                @click="d.updateMemory(memory.id, memory.text, !memory.important)"
+              >
+                <Pin :size="14" /></button
+              ><span>{{ memory.important ? 'Pinned' : 'Standard' }}</span
+              ><button
+                class="secondary-button"
+                @click="
+                  d.updateMemory(memory.id, edits[memory.id] ?? memory.text, memory.important)
+                "
+              >
+                Save</button
+              ><button
+                class="icon-button"
+                :aria-label="`Delete memory ${memory.text}`"
+                @click="d.deleteMemory(memory.id)"
+              >
+                <Trash2 :size="14" />
+              </button>
+            </div>
+          </div>
+          <p v-if="!memories.length" class="setting-caption">No saved memories yet.</p>
+          <button class="clear-button" :disabled="!memories.length" @click="d.clearMemories()">
+            <Trash2 :size="14" />Clear all memories
+          </button>
+        </template>
+        <template v-else-if="category === 'window'">
+          <div class="setting-row">
+            <div>
+              <strong>Capture shield</strong>
+              <p>
+                {{
+                  protection.active
+                    ? 'Capture protection is active.'
+                    : 'Exclude this window from supported captures.'
+                }}
+              </p>
+            </div>
+            <button
+              role="switch"
+              aria-label="Capture shield"
+              :aria-checked="protection.active"
+              class="toggle"
+              :class="{ on: protection.active }"
+              :disabled="!native || !protection.supported"
+              @click="d.setProtection(!protection.active)"
+            >
+              <span />
+            </button>
+          </div>
+          <p class="setting-caption">
+            Some recording and remote-desktop tools can still capture it. Test with the tools you
+            use.
+          </p>
+          <div class="setting-row">
+            <div>
+              <strong>Always on top</strong>
+              <p>Keep your assistant within reach.</p>
+            </div>
+            <button
+              role="switch"
+              aria-label="Always on top"
+              :aria-checked="pinned"
+              class="toggle"
+              :class="{ on: pinned }"
+              :disabled="!native"
+              @click="d.togglePin()"
+            >
+              <span />
+            </button>
+          </div>
+          <p class="setting-caption">
+            Ctrl + Shift + Space shows or hides the window. Escape hides it too. Quit from the
+            system tray.
+          </p>
+          <p v-if="protection.shortcutError" class="setting-caption">
+            Shortcut unavailable: {{ protection.shortcutError }}
+          </p>
+        </template>
+        <template v-else-if="category === 'history'">
+          <div class="setting-row">
+            <div>
+              <strong>Remember conversations</strong>
+              <p>
+                {{
+                  remember
+                    ? 'Saved unencrypted for this Windows user.'
+                    : 'Chats stay in memory until you quit.'
+                }}
+              </p>
+            </div>
+            <button
+              role="switch"
+              aria-label="Remember conversations"
+              :aria-checked="remember"
+              class="toggle"
+              :class="{ on: remember }"
+              @click="remember = !remember"
+            >
+              <span />
+            </button>
+          </div>
+          <p class="setting-caption">
+            Document text is included when history is saved. Image data stays in this session; saved
+            chats retain image filenames. Saved memories have their own controls.
+          </p>
+          <div class="setting-row">
+            <div>
+              <strong>Clear all conversations</strong>
+              <p>Remove session chats and saved history.</p>
+            </div>
+            <button class="clear-button" :disabled="busy" @click="d.clearHistory()">
+              <Trash2 :size="14" />Clear
+            </button>
+          </div>
+        </template>
+      </div>
+    </div>
+    <footer class="modal-footer">
+      <span>Defrag AI · Local workspace</span><span>Your preferences, your pace.</span>
+    </footer>
+  </section>
+</template>

@@ -15,6 +15,7 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Model {
     id: String,
     label: String,
@@ -23,6 +24,32 @@ struct Model {
     file: String,
     size: u64,
     sha256: String,
+    min_ram_gb: f64,
+    load_ram_gb: f64,
+    context_size: usize,
+    documents: bool,
+    images: bool,
+    projection: Option<Projection>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+struct Projection {
+    file: String,
+    size: u64,
+    sha256: String,
+}
+impl Model {
+    fn assets(&self) -> Vec<Model> {
+        let mut base = self.clone();
+        base.projection = None;
+        let mut assets = vec![base.clone()];
+        if let Some(projection) = &self.projection {
+            base.file = projection.file.clone();
+            base.size = projection.size;
+            base.sha256 = projection.sha256.clone();
+            assets.push(base);
+        }
+        assets
+    }
 }
 fn catalog() -> Vec<Model> {
     serde_json::from_str(include_str!("../../models.json")).expect("Valid bundled catalog")
@@ -31,7 +58,7 @@ fn model_entry(id: &str) -> Result<Model, String> {
     catalog()
         .into_iter()
         .find(|m| m.id == id)
-        .ok_or_else(|| "Choose a model from the Hugging Face library.".into())
+        .ok_or_else(|| "Choose a model from the library.".into())
 }
 struct Engine {
     child: Child,
@@ -90,6 +117,9 @@ impl Inference {
         }
     }
     fn installed(&self, m: &Model) -> bool {
+        m.assets().iter().all(|asset| self.asset_installed(asset))
+    }
+    fn asset_installed(&self, m: &Model) -> bool {
         let path = self.models_dir.join(&m.file);
         std::fs::metadata(&path)
             .map(|v| v.len() == m.size)
@@ -97,6 +127,30 @@ impl Inference {
             && std::fs::read_to_string(path.with_extension("gguf.verified"))
                 .map(|s| s.trim() == m.sha256)
                 .unwrap_or(false)
+    }
+    fn compatible(&self, model: &Model, device: &crate::device::Device) -> bool {
+        device.supported
+            && crate::device::fits_memory(device.total_ram, model.min_ram_gb)
+            && (self.installed(model)
+                || device.free_disk >= self.missing_bytes(model) + 128 * 1024 * 1024)
+    }
+    fn missing_bytes(&self, model: &Model) -> u64 {
+        model
+            .assets()
+            .iter()
+            .filter(|asset| !self.asset_installed(asset))
+            .map(|asset| {
+                let partial = self
+                    .models_dir
+                    .join(&asset.file)
+                    .with_extension("gguf.part");
+                asset.size.saturating_sub(
+                    std::fs::metadata(partial)
+                        .map(|m| m.len().min(asset.size))
+                        .unwrap_or(0),
+                )
+            })
+            .sum()
     }
     fn register(&self, id: &str) -> Result<CancellationToken, String> {
         let mut tasks = self.tasks.lock().unwrap();
@@ -113,7 +167,14 @@ impl Inference {
         token: &CancellationToken,
     ) -> Result<(String, String), String> {
         if !self.installed(model) {
-            return Err("Download a Hugging Face model in Settings first.".into());
+            return Err("Download a model in Settings first.".into());
+        }
+        let host = crate::device::detect(&self.models_dir);
+        if !self.compatible(model, &host) {
+            return Err(
+                "This model does not fit this device. Choose a compatible model in Settings."
+                    .into(),
+            );
         }
         if !self.runtime.exists() {
             return Err(
@@ -130,6 +191,10 @@ impl Inference {
                 if let Some(mut old) = slot.take() {
                     let _ = old.child.kill();
                     let _ = old.child.wait();
+                }
+                let host = crate::device::detect(&self.models_dir);
+                if (host.available_ram as f64) < model.load_ram_gb * 1_000_000_000.0 {
+                    return Err("Not enough free memory to load this model. Close other apps or choose a smaller model.".into());
                 }
                 let listener =
                     std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
@@ -153,7 +218,7 @@ impl Inference {
                         "--api-key",
                         &key,
                         "--ctx-size",
-                        "8192",
+                        &model.context_size.to_string(),
                         "--parallel",
                         "1",
                         "--n-gpu-layers",
@@ -167,6 +232,12 @@ impl Inference {
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::from(log));
+                if let Some(projection) = &model.projection {
+                    command
+                        .arg("--mmproj")
+                        .arg(self.models_dir.join(&projection.file));
+                    command.args(["--no-mmproj-offload"]);
+                }
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
@@ -217,7 +288,12 @@ impl Inference {
 
 #[tauri::command]
 pub fn engine_status(state: State<Inference>) -> Value {
-    json!({ "ready": state.runtime.exists(), "models": catalog().iter().filter(|m| state.installed(m)).map(|m| json!({"name":m.id,"size":m.size})).collect::<Vec<_>>(), "modelDir": state.models_dir })
+    let device = crate::device::detect(&state.models_dir);
+    let compatible: Vec<_> = catalog()
+        .into_iter()
+        .filter(|m| state.compatible(m, &device))
+        .collect();
+    json!({ "ready": state.runtime.exists(), "device": device, "compatible": compatible.iter().map(|m| &m.id).collect::<Vec<_>>(), "models": compatible.iter().filter(|m| state.installed(m)).map(|m| json!({"name":m.id,"size":m.size})).collect::<Vec<_>>(), "modelDir": state.models_dir })
 }
 #[tauri::command]
 pub fn start_engine(state: State<Inference>) -> Result<(), String> {
@@ -264,7 +340,49 @@ impl SseLines {
 #[derive(Deserialize, Serialize)]
 pub struct Message {
     role: String,
-    content: String,
+    content: Value,
+}
+
+fn validate_messages(messages: &[Message], model: &Model) -> Result<(), String> {
+    let mut estimate = 0;
+    let mut images = 0;
+    for message in messages {
+        estimate += 8;
+        if let Some(text) = message.content.as_str() {
+            estimate += text.len().div_ceil(3);
+        } else if let Some(parts) = message.content.as_array() {
+            for part in parts {
+                match part["type"].as_str() {
+                    Some("text") => {
+                        let text = part["text"].as_str().ok_or("Invalid attachment text.")?;
+                        estimate += text.len().div_ceil(3);
+                    }
+                    Some("image_url")
+                        if model.images && model.projection.is_some() && message.role == "user" =>
+                    {
+                        let url = part["image_url"]["url"].as_str().ok_or("Invalid image.")?;
+                        if !url.starts_with("data:image/jpeg;base64,") || url.len() > 2_000_000 {
+                            return Err(
+                                "Use a local JPEG image within the attachment size limit.".into()
+                            );
+                        }
+                        images += 1;
+                        estimate += 1024;
+                    }
+                    _ => return Err("This model does not support the supplied attachment.".into()),
+                }
+            }
+        } else {
+            return Err("Invalid message content.".into());
+        }
+    }
+    if images > 3 || estimate + 1024 > model.context_size {
+        return Err("This conversation exceeds the model's context budget. Use a shorter document or start a new chat.".into());
+    }
+    if model.images && images == 0 {
+        return Err("Attach an image to use this vision model, or choose a text model.".into());
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -287,7 +405,11 @@ pub async fn chat(
         .map_err(|_| "A response is already running.".to_string())?;
     if messages.is_empty()
         || messages.len() > 400
-        || messages.iter().map(|m| m.content.len()).sum::<usize>() > 500_000
+        || messages
+            .iter()
+            .map(|m| m.content.to_string().len())
+            .sum::<usize>()
+            > 5_000_000
         || messages
             .iter()
             .any(|m| !["system", "user", "assistant"].contains(&m.role.as_str()))
@@ -295,14 +417,17 @@ pub async fn chat(
         return Err("Conversation is too large. Start a new chat.".into());
     }
     let model = model_entry(&model)?;
+    validate_messages(&messages, &model)?;
     let cancel = state.register(&request_id)?;
     let mut answer = String::new();
     let result: Result<(), String> = async {
+        on_event.send(json!({"status":"Loading local model…"})).map_err(|e| e.to_string())?;
         let (url, key) = state.ensure_engine(&model, &cancel).await?;
+        on_event.send(json!({"status":"Thinking locally…"})).map_err(|e| e.to_string())?;
         let response = tokio::select! {
             _ = cancel.cancelled() => return Ok(()),
             r = state.client.post(format!("{url}/v1/chat/completions")).bearer_auth(key).json(&json!({
-                "model": model.id, "messages": messages, "stream": true, "max_tokens": 2048,
+                "model": model.id, "messages": messages, "stream": true, "max_tokens": 1024,
                 "temperature": 0.7, "chat_template_kwargs": { "enable_thinking": false },
                 "stream_options": {"include_usage": true}
             })).send() => r.map_err(|e| e.to_string())?,
@@ -378,9 +503,16 @@ pub async fn pull_model(
         .map_err(|_| "A model download is already running.".to_string())?;
     let model = model_entry(&model)?;
     let cancel = state.register(&request_id)?;
+    let host = crate::device::detect(&state.models_dir);
+    if !state.compatible(&model, &host) {
+        state.tasks.lock().unwrap().remove(&request_id);
+        return Err("This model does not fit the device's memory or free storage.".into());
+    }
     let result = async {
+        for model in model.assets() {
+        if cancel.is_cancelled() { return Ok(()); }
         let target = state.models_dir.join(&model.file);
-        if state.installed(&model) { on_event.send(json!({"status":"success"})).map_err(|e| e.to_string())?; return Ok(()); }
+        if state.asset_installed(&model) { continue; }
         let partial = target.with_extension("gguf.part");
         let mut offset = tokio::fs::metadata(&partial).await.map(|m| m.len()).unwrap_or(0);
         if offset > model.size { tokio::fs::remove_file(&partial).await.map_err(|e| e.to_string())?; offset = 0; }
@@ -389,7 +521,7 @@ pub async fn pull_model(
             let mut request = state.downloads.get(url);
             if offset > 0 { request = request.header(reqwest::header::RANGE, format!("bytes={offset}-")); }
             let response = tokio::select! { _ = cancel.cancelled() => return Ok(()), r = request.send() => r.map_err(|e| e.to_string())? };
-            if !response.status().is_success() { return Err(format!("Hugging Face download failed: {}", response.status())); }
+            if !response.status().is_success() { return Err(format!("Model download failed: {}", response.status())); }
             if offset > 0 && response.status() != reqwest::StatusCode::PARTIAL_CONTENT { offset = 0; }
             if offset > 0 {
                 let expected = format!("bytes {offset}-");
@@ -408,7 +540,7 @@ pub async fn pull_model(
                 if offset > model.size { return Err("Model download exceeded expected size.".into()); }
                 file.write_all(&chunk).await.map_err(|e| e.to_string())?;
                 if last.elapsed() > Duration::from_millis(100) {
-                    on_event.send(json!({"status":"Downloading from Hugging Face", "total":model.size,"completed":offset})).map_err(|e| e.to_string())?;
+                    on_event.send(json!({"status":"Downloading model files", "total":model.size,"completed":offset})).map_err(|e| e.to_string())?;
                     last = std::time::Instant::now();
                 }
             }
@@ -425,7 +557,8 @@ pub async fn pull_model(
         if target.exists() { tokio::fs::remove_file(&target).await.map_err(|e| e.to_string())?; }
         tokio::fs::rename(&partial, &target).await.map_err(|e| e.to_string())?;
         tokio::fs::write(target.with_extension("gguf.verified"), &model.sha256).await.map_err(|e| e.to_string())?;
-        on_event.send(json!({"status":"success","total":model.size,"completed":model.size})).map_err(|e| e.to_string())?;
+        }
+        on_event.send(json!({"status":"success"})).map_err(|e| e.to_string())?;
         Ok(())
     }.await;
     state.tasks.lock().unwrap().remove(&request_id);
@@ -456,8 +589,29 @@ mod tests {
             assert_eq!(model.revision.len(), 40);
             assert!(!model.file.contains('/') && !model.file.contains('\\'));
             assert!(model.size > 100_000_000);
+            assert_eq!(model.images, model.projection.is_some());
+            assert!(model.context_size >= 2048);
+            for asset in model.assets() {
+                assert_eq!(asset.sha256.len(), 64);
+                assert!(!asset.file.contains('/') && !asset.file.contains('\\'));
+            }
         }
         assert!(model_entry("../../secret").is_err());
+    }
+    #[test]
+    fn attachment_capability_and_url_validation() {
+        let text = model_entry("qwen3:0.6b").unwrap();
+        let vision = model_entry("smolvlm:256m").unwrap();
+        let image = |url: &str| {
+            vec![Message {
+                role: "user".into(),
+                content: json!([{"type":"image_url","image_url":{"url":url}}]),
+            }]
+        };
+        assert!(validate_messages(&image("data:image/jpeg;base64,YQ=="), &text).is_err());
+        assert!(validate_messages(&image("https://example.com/private.jpg"), &vision).is_err());
+        assert!(validate_messages(&image("data:image/jpeg;base64,YQ=="), &vision).is_ok());
+        assert_eq!(vision.assets().len(), 2);
     }
     #[test]
     fn checksum_verification() {
