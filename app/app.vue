@@ -7,11 +7,9 @@ import {
   Code2,
   Copy,
   Cpu,
-  Download,
   EyeOff,
   Feather,
   Fingerprint,
-  HardDrive,
   LockKeyhole,
   Maximize2,
   MessageSquare,
@@ -19,13 +17,11 @@ import {
   PanelLeftClose,
   Pin,
   Plus,
-  RefreshCw,
   Settings2,
   Shield,
   ShieldCheck,
   Sparkles,
   Square,
-  Terminal,
   Trash2,
   X,
   Zap,
@@ -63,6 +59,7 @@ const {
   notifications,
   library,
   activeModel,
+  memorySaving,
 } = d
 const draft = ref('')
 const settings = ref(false)
@@ -316,20 +313,6 @@ watch(currentId, async () => {
         </div>
       </div>
       <div class="sidebar-bottom">
-        <button class="engine-card" @click="settings = true">
-          <div class="engine-icon"><Cpu :size="18" /></div>
-          <div>
-            <strong>Local intelligence</strong
-            ><span
-              ><i class="dot" :class="{ online }" />{{
-                online
-                  ? `${models.length} model${models.length === 1 ? '' : 's'} on your device`
-                  : 'Set up your local engine'
-              }}</span
-            >
-          </div>
-          <ChevronDown :size="14" />
-        </button>
         <button class="settings-button" @click="settings = true">
           <Settings2 :size="16" /> Settings <kbd>Ctrl ,</kbd>
         </button>
@@ -617,7 +600,13 @@ watch(currentId, async () => {
               >
             </div>
             <div class="composer-actions">
-              <span>{{ busy ? 'Thinking locally' : 'Shift + Enter for a new line' }}</span><button
+              <span>{{
+                memorySaving
+                  ? 'Saving useful memories…'
+                  : busy
+                    ? 'Thinking locally'
+                    : 'Shift + Enter for a new line'
+              }}</span><button
                 v-if="busy"
                 type="button"
                 class="send-button stop-button"
@@ -640,11 +629,13 @@ watch(currentId, async () => {
         <footer class="composer-footer">
           <span
             ><span class="dot" :class="{ online: ready }" />{{
-              busy
-                ? 'Generating on your device'
-                : ready
-                  ? 'Ready when you are'
-                  : 'Your space. Your pace.'
+              memorySaving
+                ? 'Saving memories on your device'
+                : busy
+                  ? 'Generating on your device'
+                  : ready
+                    ? 'Ready when you are'
+                    : 'Your space. Your pace.'
             }}<span v-if="speed" class="speed">{{ speed }}</span></span
           ><span class="shortcut"
             ><EyeOff :size="12" /> Show / hide <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span

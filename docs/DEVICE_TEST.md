@@ -36,3 +36,12 @@ The device has Node 24.13.1, below Nuxt's declared 24.15.0 minimum; local checks
 - Installed app: `%LOCALAPPDATA%\Defrag AI\defrag-ai.exe`.
 
 Tests use dedicated browser storage, keeping normal app history, preferences, and memories separate. Tiny-model answers and continuity notes can be incomplete or inaccurate; these checks verify integration rather than general model quality.
+
+## 0.2.1 rendering and proactive memory follow-up
+
+- Frontend unit suite: **24 passed**, including the supplied vector equation with stray line-break backslashes, formulas directly after prose, inline/bracket math, literal TeX code, language highlighting, and hostile HTML/LaTeX resource tests.
+- Native rendering suite: **3 checks passed** in dedicated development storage. The vector formula rendered with local KaTeX fonts; Python and PowerShell tokens had distinct colors. The redundant Local intelligence sidebar card was absent.
+- The statement “Most weekends you'll find me restoring vintage radios.” was selected by the local AI without a phrase template or remember command. A new chat replied “You spend your weekends restoring vintage radios.”
+- Automatic capture defaults to on for new profiles, while saved off choices remain honored. The normal app's automatic-memory option is enabled as explicitly requested by the user.
+- GitHub CI for the preceding pushed 0.2.0 commit passed both jobs: https://github.com/surelle-ha/defrag-ai/actions/runs/48455890350. Further run results are available in Actions.
+- The follow-up installer is `src-tauri/target/release/bundle/nsis/Defrag AI_0.2.1_x64-setup.exe`. Rendering evidence is in `work/rendering-smoke/`.

@@ -16,6 +16,8 @@ import {
   type Memory,
   automaticMemories,
   memoryIdentity,
+  memorySource,
+  suggestedMemories,
 } from '~/utils/memory'
 import type { Attachment } from '~/utils/attachments'
 import {
@@ -54,6 +56,8 @@ export function useDefrag() {
   const activeModel = computed(() => library.value.find((m) => m.id === model.value))
   const memories = ref<Memory[]>([])
   const memoryEnabled = ref(true)
+  const memorySaving = ref(false)
+  const memoryActivity = ref('')
   const conversationOptions = ref({ ...DEFAULT_CONVERSATION_OPTIONS })
   const model = ref('qwen3:1.7b')
   const online = ref(false)
@@ -112,7 +116,11 @@ export function useDefrag() {
         (identity && memoryIdentity(m.text) === identity),
     )
     if (existing) {
-      if (existing.text === text) return true
+      if (
+        existing.text.toLowerCase().replace(/[.!]+$/, '') ===
+        text.toLowerCase().replace(/[.!]+$/, '')
+      )
+        return true
       if (
         !saveMemories(
           memories.value.map((m) =>
@@ -359,8 +367,9 @@ export function useDefrag() {
         let summary = fallbackSummary(plan.transcript)
         if (!activeModel.value?.images) {
           try {
+            chatRequest = `${id}-compact`
             const compacted = await invoke<{ content: string; stopped: boolean }>('chat', {
-              requestId: id,
+              requestId: chatRequest,
               model: model.value,
               mode: 'compact',
               messages: [
@@ -408,6 +417,7 @@ export function useDefrag() {
         assistant().state = 'stopped'
         return
       }
+      chatRequest = id
       const result = await invoke<{ content: string; stopped: boolean }>('chat', {
         requestId: id,
         model: model.value,
@@ -418,12 +428,65 @@ export function useDefrag() {
       chatRequest = ''
       assistant().content = result.content
       assistant().state = result.stopped ? 'stopped' : 'complete'
+      const source = memorySource(text)
+      if (
+        !result.stopped &&
+        !stopRequested &&
+        !toRemember &&
+        memoryEnabled.value &&
+        conversationOptions.value.autoSaveMemories &&
+        !activeModel.value?.images &&
+        source.length >= 20
+      ) {
+        memorySaving.value = true
+        thinkingLabel.value = 'Saving useful memories…'
+        chatRequest = `${id}-memory`
+        try {
+          const extracted = await invoke<{ content: string; stopped: boolean }>('chat', {
+            requestId: chatRequest,
+            model: model.value,
+            mode: 'memory',
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Select up to 3 short VERBATIM excerpts from the user message worth remembering across chats: personal details, preferences, interests, ongoing projects, goals, or useful ongoing context. Do not require an explicit remember request. Exclude transient questions, instructions to the assistant, hypothetical or quoted examples, code, secrets, and sensitive identifiers. Do not invent or paraphrase. Return ONLY JSON: {"memories":["exact excerpt from the message"]}. If nothing useful is present return {"memories":[]}.',
+              },
+              {
+                role: 'user',
+                content:
+                  source.length > 5000
+                    ? `${source.slice(0, 2500)}\n[…message excerpt…]\n${source.slice(-2500)}`
+                    : source,
+              },
+            ],
+            onEvent: new Channel<Frame>(),
+          })
+          const facts =
+            extracted.stopped ||
+            stopRequested ||
+            !memoryEnabled.value ||
+            !conversationOptions.value.autoSaveMemories
+              ? []
+              : suggestedMemories(extracted.content, source)
+          for (const fact of facts) addMemory(fact)
+          memoryActivity.value = facts.length
+            ? 'Useful details from your last message were checked and saved.'
+            : 'The last message had no new details to save.'
+        } catch {
+          memoryActivity.value =
+            'Automatic AI capture was unavailable for the last response. Direct personal details can still be saved.'
+        } finally {
+          memorySaving.value = false
+        }
+      }
     } catch (e) {
       assistant().state = 'error'
       fail(e)
     } finally {
       chatRequest = ''
       busy.value = false
+      memorySaving.value = false
     }
   }
   async function stop() {
@@ -585,6 +648,8 @@ export function useDefrag() {
     activeModel,
     memories,
     memoryEnabled,
+    memorySaving,
+    memoryActivity,
     conversationOptions,
     addMemory,
     updateMemory,

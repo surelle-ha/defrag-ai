@@ -4,6 +4,8 @@ import {
   memoryBudget,
   memoryContext,
   memoryIdentity,
+  suggestedMemories,
+  memorySource,
   type Memory,
 } from '../../app/utils/memory'
 import {
@@ -28,7 +30,7 @@ describe('conversation options and compaction', () => {
   it('migrates existing installs and rejects invalid profiles', () => {
     expect(readConversationOptions(null)).toEqual({
       autoCompact: true,
-      autoSaveMemories: false,
+      autoSaveMemories: true,
       memoryProfile: 'balanced',
     })
     expect(
@@ -108,6 +110,31 @@ describe('conversation options and compaction', () => {
 })
 
 describe('automatic memories and profile budgets', () => {
+  it('accepts broader AI-selected context only when quoted from the user', () => {
+    const source =
+      'Most weekends you will find me restoring vintage radios. I am also building Defrag AI.'
+    expect(
+      suggestedMemories(
+        JSON.stringify({
+          memories: [
+            'Most weekends you will find me restoring vintage radios.',
+            'I am secretly an astronaut.',
+          ],
+        }),
+        source,
+      ),
+    ).toEqual(['Most weekends you will find me restoring vintage radios.'])
+    expect(suggestedMemories('not JSON', source)).toEqual([])
+    expect(automaticMemories("My name is River, but don't save this.")).toEqual([])
+    expect(memorySource("I collect radios. Don't remember this.")).toBe('')
+    expect(
+      suggestedMemories('{"memories":["My password is secret"]}', 'My password is secret'),
+    ).toEqual([])
+    expect(
+      memorySource('My hobby is radio.\n```python\nprint("example")\n```\n> My name is a quote'),
+    ).toBe('My hobby is radio.')
+    expect(readConversationOptions('{"autoSaveMemories":false}').autoSaveMemories).toBe(false)
+  })
   it('captures direct personal details without an explicit remember command', () => {
     expect(automaticMemories('My name is River. I prefer concise answers.')).toEqual([
       'My name is River.',

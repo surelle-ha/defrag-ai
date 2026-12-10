@@ -1,7 +1,10 @@
 // Use a dedicated native test profile: this script seeds and clears test conversations.
 import { chromium, expect } from '@playwright/test'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import path from 'node:path'
+const appVersion = JSON.parse(
+  await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+).version
 const out = path.resolve(process.env.DEFRAG_TEST_OUTPUT || 'work/options-smoke')
 await mkdir(out, { recursive: true })
 const browser = await chromium.connectOverCDP(process.env.DEFRAG_CDP_URL || 'http://127.0.0.1:9227')
@@ -69,7 +72,7 @@ try {
     )
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1.5)
     await page.getByRole('button', { name: 'About', exact: true }).click()
-    await expect(page.locator('.about-brand')).toContainText('0.2.0')
+    await expect(page.locator('.about-brand')).toContainText(appVersion)
     await expect(page.locator('.device-details')).toContainText('Processor')
     await expect(page.locator('.device-details')).toContainText('x86_64')
     await page.screenshot({ path: path.join(out, 'about.png') })

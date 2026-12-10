@@ -400,9 +400,10 @@ pub async fn chat(
     on_event: Channel<Value>,
     mode: Option<String>,
 ) -> Result<ChatResult, String> {
+    let memory = mode.as_deref() == Some("memory");
     let compact = match mode.as_deref() {
         None | Some("reply") => false,
-        Some("compact") => true,
+        Some("compact") | Some("memory") => true,
         _ => return Err("Unknown conversation mode.".into()),
     };
     let _guard = state
@@ -432,11 +433,15 @@ pub async fn chat(
         on_event.send(json!({"status":"Thinking locally…"})).map_err(|e| e.to_string())?;
         let response = tokio::select! {
             _ = cancel.cancelled() => return Ok(()),
-            r = state.client.post(format!("{url}/v1/chat/completions")).bearer_auth(key).json(&json!({
+            r = state.client.post(format!("{url}/v1/chat/completions")).bearer_auth(key).json(&{
+                let mut payload = json!({
                 "model": model.id, "messages": messages, "stream": true, "max_tokens": if compact { 256 } else { 1024 },
                 "temperature": if compact { 0.2 } else { 0.7 }, "chat_template_kwargs": { "enable_thinking": false },
                 "stream_options": {"include_usage": true}
-            })).send() => r.map_err(|e| e.to_string())?,
+                });
+                if memory { payload["response_format"] = json!({"type":"json_object"}); }
+                payload
+            }).send() => r.map_err(|e| e.to_string())?,
         };
         if !response.status().is_success() { return Err(format!("Inference error: {}", response.text().await.unwrap_or_default())); }
         let mut stream = response.bytes_stream();

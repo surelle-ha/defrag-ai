@@ -10,3 +10,5 @@
 
 - **SmolVLM-256M-Instruct**: Apache-2.0. [Original model](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct), [GGUF and vision adapter](https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF). Model and adapter weights remain separate downloads.
 - **Vue Bits BranchedMenu**: supplied component source from [Vue Bits](https://vue-bits.dev/) integrated as settings navigation. **PDF.js, Mammoth, sysinfo, Husky, and Commitlint** retain their upstream licenses.
+
+- **KaTeX, marked-katex-extension, marked-highlight, and Highlight.js**: MIT; upstream licenses retained by the dependencies. KaTeX font assets retain their bundled license notices. Assets are served locally.

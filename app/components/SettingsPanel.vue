@@ -26,6 +26,7 @@ const {
   memoryEnabled,
   conversationOptions,
   activeModel,
+  memoryActivity,
 } = d
 const currentMemoryBudget = computed(() =>
   memoryBudget(conversationOptions.value.memoryProfile, activeModel.value?.contextSize || 8192),
@@ -265,14 +266,14 @@ onMounted(() =>
             </button>
           </div>
           <p class="setting-caption">
-            Say “Remember that my name is …” or add a memory here. Memories are stored locally,
-            separately from chat history. Turning this off stops saving from chat and excludes
-            memories from replies; existing entries remain editable.
+            Useful details can be saved automatically, or you can add a memory here. Memories are
+            stored locally, separately from chat history. Turning this off stops saving from chat
+            and excludes memories from replies; existing entries remain editable.
           </p>
           <div class="setting-row">
             <div>
               <strong>Auto-save memories</strong>
-              <p>Save names, location, work, and preferences you directly share.</p>
+              <p>Save useful details and ongoing context without a remember command.</p>
             </div>
             <button
               role="switch"
@@ -287,10 +288,11 @@ onMounted(() =>
             </button>
           </div>
           <p class="setting-caption">
-            Off by default. Only direct first-person statements are captured; questions, quoted
-            text, documents, and assistant replies are excluded. Review or remove saved details
-            below. Explicit “Remember that…” requests work independently of auto-save.
+            On by default. The local AI selects useful details from your messages, including
+            interests, projects, goals, and preferences. It does not copy whole chats, documents, or
+            assistant replies into memory. Review, edit, or remove any saved detail below.
           </p>
+          <p v-if="memoryActivity" class="setting-caption" role="status">{{ memoryActivity }}</p>
           <div class="memory-profile">
             <label for="memory-profile">Memory profile</label
             ><select

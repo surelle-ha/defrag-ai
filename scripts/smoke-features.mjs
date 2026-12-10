@@ -200,6 +200,10 @@ try {
     await page.screenshot({ path: path.join(out, 'documents.png') })
   })
   await check('Persistent memory, recall, editing, pinning, and clearing', async () => {
+    await open('Memories')
+    if (await page.locator('.memory-item').count())
+      await page.getByRole('button', { name: 'Clear all memories', exact: true }).click()
+    await close()
     await newChat()
     await send('Remember that my name is River.')
     await page.reload()

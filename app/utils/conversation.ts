@@ -8,7 +8,7 @@ export type ConversationOptions = {
 }
 export const DEFAULT_CONVERSATION_OPTIONS: ConversationOptions = {
   autoCompact: true,
-  autoSaveMemories: false,
+  autoSaveMemories: true,
   memoryProfile: 'balanced',
 }
 export function readConversationOptions(value: string | null): ConversationOptions {
@@ -16,7 +16,7 @@ export function readConversationOptions(value: string | null): ConversationOptio
     const data = JSON.parse(value || '{}')
     return {
       autoCompact: typeof data.autoCompact === 'boolean' ? data.autoCompact : true,
-      autoSaveMemories: typeof data.autoSaveMemories === 'boolean' ? data.autoSaveMemories : false,
+      autoSaveMemories: typeof data.autoSaveMemories === 'boolean' ? data.autoSaveMemories : true,
       memoryProfile: ['compact', 'balanced', 'expanded'].includes(data.memoryProfile)
         ? data.memoryProfile
         : 'balanced',
