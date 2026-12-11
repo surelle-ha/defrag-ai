@@ -420,7 +420,7 @@ async function copy(id: string, text: string) {
   }
 }
 function keydown(event: KeyboardEvent) {
-  if (d.hostApproval.value || d.desktopApproval.value) return
+  if (d.hostApproval.value || d.desktopApproval.value || d.files.review.value) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     if (onboarded.value && !customize.value) {
@@ -1025,6 +1025,12 @@ watch(currentId, async () => {
       :run="d.hostApproval.value"
       :working="d.approvingHost.value"
       @decision="d.decideHostRun"
+    />
+    <FileReviewDialog
+      v-if="d.files.review.value"
+      :review="d.files.review.value"
+      :working="d.files.working.value"
+      @decision="d.files.decide"
     />
     <ConfirmDialog
       v-if="d.desktopApproval.value"

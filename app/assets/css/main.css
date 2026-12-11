@@ -3650,3 +3650,44 @@ progress {
   color: #ddd;
   margin: 16px 0;
 }
+
+.file-review-path,
+.file-access-root {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+.file-change-panes {
+  display: grid;
+  gap: 12px;
+  max-height: 42vh;
+  overflow: auto;
+  margin: 14px 0;
+}
+.file-change-panes strong {
+  font-size: 11px;
+  color: #aaa;
+}
+.file-change-panes pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.6;
+  background: #111;
+  padding: 12px;
+  border-radius: 8px;
+}
+.file-access-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 10px 0 16px;
+}
+
+.file-review-path {
+  max-height: 80px;
+  overflow: auto;
+}
+.confirm-dialog:has(.file-review-path) {
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+}

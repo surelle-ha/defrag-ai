@@ -8,6 +8,24 @@ The interface uses a neutral black/charcoal palette with white accents. Anime.js
 
 The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, and welcome screen. AI responses use a generic sparkles icon. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
 
+## Files and folders (0.9)
+
+Enable **Agent** and name a file or folder in chat, for example:
+
+- `Read Documents/Project/notes.md and summarize it.`
+- `List the files in C:/Work/Project.`
+- `Edit C:/Work/Project/config.json. Change the color from red to blue, keeping other values.`
+- `Append a short changelog entry to Documents/Project/CHANGELOG.md.`
+- `Create a Markdown note in Downloads/new-note.md.`
+
+The first access asks you to approve that folder **for this session**. Agent can then list and read files inside it. **Settings → Tools & agent → File access** also accepts a folder path, provides Desktop/Documents/Downloads shortcuts, lists approved roots, and revokes access. Desktop, Documents and Downloads aliases use Windows Known Folders. Other folders use absolute paths. Direct network-share/device paths are unsupported.
+
+Reading supports UTF-8, UTF-8 BOM and UTF-16 BOM text/code files up to **128 KB**, in bounded line excerpts. Long files may require further reads and remain subject to the tool-step/context budget. Binary files are rejected; PDF and Word extraction remains in Library. File contents are untrusted data and are never executed.
+
+Existing-file changes require a fresh native read ID. Agent proposes an exact unique-text replacement or an append; the app shows the original and proposed changed region before **Save changes**. The native backend checks that the file still matches the read version, saves the original bytes and a manifest under the app's `file-backups` directory, then uses Windows `ReplaceFileW` for replacement and reads the result back. Original encoding and unrelated text are preserved. A changed file must be read/reviewed again. The final receipt includes the original backup path. New files use create-only semantics and cannot overwrite existing files. Cancellation writes nothing; revocation blocks later reads/edits. No file deletion or move tool is exposed.
+
+`node scripts/smoke-file-workspace.mjs` checks scoped folder grants, native read/edit/create, original backups, stale-version rejection, actual model-selected read/edit outside Desktop, change review cancellation, Settings revocation, and preservation of existing models/Library. It removes only its own exact fixture paths.
+
 ## Desktop text files (0.8.1)
 
 With **Agent** enabled, ask naturally: `can you try to write something in txt file in my desktop`. The native Desktop file action needs no interpreter or named programming language. Defrag previews the destination and text, creates a new UTF-8 `.txt` file after **Create file**, and reads it back to verify its contents. Windows supplies the actual Desktop location, including redirected/OneDrive desktops. Existing files are never overwritten. If no filename was requested and the suggested name is taken, a free numbered name is chosen before review. Cancelling writes nothing.

@@ -1,4 +1,5 @@
 import { forkConversation, saveBranch, selectBranch } from '~/utils/versions'
+import { useFileWorkspace } from './useFileWorkspace'
 import { sourceContext, type Source } from '~/utils/sources'
 import { chooseLoader } from '~/utils/generation'
 import {
@@ -6,6 +7,7 @@ import {
   agentFailure,
   desktopWriteRequested,
   desktopWriteCompletion,
+  fileWriteCompletion,
   readAgentOptions,
   DEFAULT_AGENT_OPTIONS,
   type AgentAction,
@@ -67,6 +69,7 @@ type Frame = {
 export function useDefrag() {
   const usage = useUsage()
   const rag = useRag(notify)
+  const files = useFileWorkspace(notify)
   const librarySearch = ref(false)
   const webSearch = ref(false)
   const agentEnabled = ref(false)
@@ -564,6 +567,7 @@ export function useDefrag() {
             .join('\n'),
           options: { ...agentOptions.value },
           availableRuntimes: hostRuntimes.value.filter((r) => r.available).map((r) => r.id),
+          fileContext: files.status.value,
           web: webSearch.value,
           library: librarySearch.value,
           steps: assistant().steps!,
@@ -592,6 +596,7 @@ export function useDefrag() {
             return result.content
           },
           execute: async (action: AgentAction) => {
+            if (action.tool.startsWith('file_')) return files.execute(action, () => stopRequested)
             if (action.tool === 'desktop_write') return executeDesktopFile(action, text)
             if (['python', 'rust', 'node'].includes(action.tool)) return executeHost(action)
             if (action.tool === 'javascript') {
@@ -644,7 +649,8 @@ export function useDefrag() {
           assistant().state = 'complete'
           return
         }
-        const fileCompletion = desktopWriteCompletion(assistant().steps!)
+        const fileCompletion =
+          desktopWriteCompletion(assistant().steps!) || fileWriteCompletion(assistant().steps!)
         if (fileCompletion) {
           assistant().content = fileCompletion
           assistant().state = 'complete'
@@ -991,6 +997,7 @@ export function useDefrag() {
   }
   async function stop() {
     stopRequested = true
+    await files.stop()
     if (desktopApproval.value && !creatingDesktopFile.value) {
       await invoke('cancel_desktop_file', { id: desktopApproval.value.id }).catch(fail)
       desktopDecision?.({
@@ -1192,6 +1199,7 @@ export function useDefrag() {
   return {
     usage,
     rag,
+    files,
     librarySearch,
     webSearch,
     agentEnabled,

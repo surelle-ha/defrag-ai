@@ -52,6 +52,7 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
     checks executed; they do not establish that the entire solution is correct. Code and output are
     visible in the activity panel and saved with remembered chats.
   </p>
+  <FileAccessSettings :state="state.files" :busy="state.busy.value" />
   <h4>Host runtimes</h4>
   <div class="setting-row">
     <div>

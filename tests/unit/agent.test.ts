@@ -8,6 +8,8 @@ import {
   requestedRuntime,
   desktopWriteRequested,
   desktopWriteCompletion,
+  fileIntent,
+  fileWriteCompletion,
 } from '../../app/utils/agent'
 import { parseTitle, titleDue, titleMessages } from '../../app/utils/titles'
 import type { Conversation } from '../../app/utils/chat'
@@ -27,6 +29,140 @@ function fixture() {
   }
 }
 describe('bounded local agent', () => {
+  it('normalizes common file-tool names and parameter casing without enabling unknown tools', () => {
+    expect(
+      parseAgentAction(JSON.stringify({ name: 'read_file', arguments: { path: 'Documents/a.md' } }))
+        .tool,
+    ).toBe('file_read')
+    const edit = parseAgentAction(
+      JSON.stringify({
+        tool: 'edit_file',
+        read_id: 'native-id',
+        old_text: 'red',
+        new_text: 'blue',
+      }),
+    )
+    expect(edit.readId).toBe('native-id')
+    expect(edit.oldText).toBe('red')
+    expect(edit.newText).toBe('blue')
+    expect(() =>
+      parseAgentAction('{"name":"delete_file","arguments":{"path":"Documents/a.md"}}'),
+    ).toThrow()
+  })
+  it('routes reads, listings, edits, other formats and follow-ups as file tasks', () => {
+    expect(fileIntent('Read C:\\Work\\notes.md')).toBe('read')
+    expect(fileIntent('List files in Documents/Project')).toBe('list')
+    expect(fileIntent('Edit the note.txt file on Desktop')).toBe('edit')
+    expect(fileIntent('Append a line to it', 'assistant: Updated C:\\Work\\notes.md')).toBe('edit')
+    expect(fileIntent('Write a Python script to read a file')).toBeNull()
+  })
+  it('requires an actual read before editing and produces a verified edit receipt', async () => {
+    const f = {
+      ...fixture(),
+      question: 'Edit C:\\Work\\notes.md to replace red with blue',
+      options: { maxSteps: 4, javascript: true, host: true },
+    }
+    f.plan
+      .mockResolvedValueOnce(
+        JSON.stringify({ tool: 'file_edit', readId: 'guessed', oldText: 'red', newText: 'blue' }),
+      )
+      .mockResolvedValueOnce(JSON.stringify({ tool: 'file_read', path: 'C:/Work/notes.md' }))
+      .mockResolvedValue(
+        JSON.stringify({ tool: 'file_edit', readId: 'real-read', oldText: 'red', newText: 'blue' }),
+      )
+    f.execute
+      .mockResolvedValueOnce({
+        ok: true,
+        output: JSON.stringify({
+          readId: 'real-read',
+          path: 'C:/Work/notes.md',
+          content: 'Color: red',
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        output: JSON.stringify({
+          operation: 'edit',
+          path: 'C:/Work/notes.md',
+          verified: true,
+          backupPath: 'backup.bak',
+        }),
+      })
+    await runAgent(f)
+    expect(f.execute).toHaveBeenCalledTimes(2)
+    expect(f.steps[0]?.status).toBe('error')
+    expect(agentFailure(f.question, f.steps)).toBeNull()
+    expect(fileWriteCompletion(f.steps)).toContain('Original backup')
+  })
+  it('uses general file creation for Markdown on Desktop and paths elsewhere', async () => {
+    for (const question of [
+      'Create config.json on Desktop',
+      'Create notes.md in Documents/Project',
+    ]) {
+      const f = { ...fixture(), question, options: { maxSteps: 4, javascript: true, host: true } }
+      f.plan.mockResolvedValue(
+        JSON.stringify({
+          tool: 'file_write',
+          path: 'Documents/Project/notes.md',
+          content: '# Note',
+        }),
+      )
+      f.execute.mockResolvedValue({
+        ok: true,
+        output: JSON.stringify({
+          operation: 'create',
+          path: 'Documents/Project/notes.md',
+          verified: true,
+        }),
+      })
+      await runAgent(f)
+      expect(f.plan.mock.calls[0]?.[0][0].content).toContain('native file tools')
+      expect(f.execute).toHaveBeenCalledTimes(1)
+      expect(agentFailure(question, f.steps)).toBeNull()
+    }
+  })
+  it('does not allow a read request to write files or use JavaScript as file evidence', async () => {
+    const f = {
+      ...fixture(),
+      question: 'Read C:/Work/notes.md',
+      options: { maxSteps: 4, javascript: true, host: true },
+    }
+    f.plan
+      .mockResolvedValueOnce(
+        JSON.stringify({ tool: 'file_write', path: 'C:/Work/notes.md', content: 'changed' }),
+      )
+      .mockResolvedValueOnce(JSON.stringify({ tool: 'javascript', code: 'return "file read"' }))
+      .mockResolvedValue('{"tool":"finish"}')
+    await runAgent(f)
+    expect(f.execute).not.toHaveBeenCalled()
+    expect(agentFailure(f.question, f.steps)).toContain('No file read')
+  })
+  it('withholds success when a file read succeeds but the requested edit fails', () => {
+    const steps: AgentStep[] = [
+      {
+        id: 'r',
+        tool: 'file_read',
+        status: 'done',
+        input: 'path',
+        output: 'read content',
+        startedAt: 1,
+      },
+      {
+        id: 'e',
+        tool: 'file_edit',
+        status: 'error',
+        input: 'edit',
+        output: 'The file changed after the preview.',
+        startedAt: 1,
+      },
+    ]
+    expect(agentFailure('Update C:/Work/note.txt', steps)).toContain('changed after the preview')
+    expect(fileWriteCompletion(steps)).toBeNull()
+    expect(agentFailure('Change that to blue', steps)).toContain('No saved file change')
+    expect(() =>
+      parseAgentAction('{"tool":"file_read","path":"Documents/a.txt","startLine":0}'),
+    ).toThrow()
+  })
   it('recognizes Desktop writes without a programming language, but not explanations or script requests', () => {
     expect(desktopWriteRequested('can you try to write something in txt file in my desktop')).toBe(
       true,

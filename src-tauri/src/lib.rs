@@ -3,6 +3,7 @@ mod agent;
 mod ai;
 mod desktop_files;
 mod device;
+mod file_workspace;
 mod host_runtime;
 mod keyword_search;
 mod memory;
@@ -120,6 +121,7 @@ pub fn run() {
             app.manage(web::WebSearch::new(app.handle())?);
             app.manage(usage::Usage::new(app.handle())?);
             app.manage(memory::Notebook::new(app.handle())?);
+            app.manage(file_workspace::FileWorkspace::new(app.handle())?);
             let window = app
                 .get_webview_window("main")
                 .ok_or("Main window missing")?;
@@ -192,6 +194,16 @@ pub fn run() {
             desktop_files::prepare_desktop_file,
             desktop_files::cancel_desktop_file,
             desktop_files::create_desktop_file,
+            file_workspace::file_workspace_status,
+            file_workspace::prepare_folder_access,
+            file_workspace::grant_folder_access,
+            file_workspace::revoke_folder_access,
+            file_workspace::cancel_file_action,
+            file_workspace::agent_file_read,
+            file_workspace::agent_file_list,
+            file_workspace::prepare_file_write,
+            file_workspace::prepare_file_edit,
+            file_workspace::apply_file_change,
             usage::usage_status,
             memory::read_memory,
             memory::write_memory,
