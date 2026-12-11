@@ -5,6 +5,7 @@ import {
   runAgent,
   readAgentOptions,
   type AgentStep,
+  requestedRuntime,
 } from '../../app/utils/agent'
 import { parseTitle, titleDue, titleMessages } from '../../app/utils/titles'
 import type { Conversation } from '../../app/utils/chat'
@@ -24,6 +25,90 @@ function fixture() {
   }
 }
 describe('bounded local agent', () => {
+  it('detects explicit runtime requests without treating explanations as executions', () => {
+    expect(requestedRuntime('Use Rust and assert to compute 37 * 19.')).toBe('rust')
+    expect(requestedRuntime('Please calculate 37 * 19 in Python.')).toBe('python')
+    expect(requestedRuntime('Run Node.js to check it')).toBe('node')
+    expect(requestedRuntime('Use C++ and assert')).toBe('c++')
+    expect(requestedRuntime('Explain Rust ownership and Python imports.')).toBeNull()
+    expect(requestedRuntime('Explain how to use Rust.')).toBeNull()
+    expect(requestedRuntime('Can you use Python to validate 37 * 19?')).toBe('python')
+  })
+  it('rejects a substituted runtime before execution and runs the requested Rust', async () => {
+    const f = {
+      ...fixture(),
+      question: 'Use Rust and assert to compute 37 * 19.',
+      options: { maxSteps: 4, javascript: true, host: true },
+      availableRuntimes: ['rust'],
+    }
+    f.plan
+      .mockResolvedValueOnce('{"tool":"javascript","code":"return 703"}')
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          tool: 'rust',
+          code: 'fn main(){let a=37;let b=19;let n=a*b;assert_eq!(n/b,a);println!("{n}");}',
+        }),
+      )
+      .mockResolvedValue('{"tool":"finish"}')
+    f.execute.mockResolvedValue({ output: 'rust run: exitCode 0, stdout 703', ok: true })
+    await runAgent(f)
+    expect(f.execute).toHaveBeenCalledTimes(1)
+    expect(f.execute.mock.calls[0]?.[0].tool).toBe('rust')
+    expect(f.steps[0]?.output).toContain('substituting javascript is forbidden')
+    expect(agentFailure(f.question, f.steps)).toBeNull()
+    expect(
+      agentFailure(f.question, [{ ...f.steps[0]!, tool: 'javascript', status: 'done' }]),
+    ).toContain('could not complete')
+  })
+  it.each(['python', 'node'])(
+    'supports %s through the actual executor and stops on declined approval',
+    async (runtime) => {
+      const f = {
+        ...fixture(),
+        question: `Use ${runtime} to calculate 37 * 19`,
+        options: { maxSteps: 4, javascript: true, host: true },
+        availableRuntimes: [runtime],
+      }
+      f.plan.mockResolvedValue(
+        JSON.stringify({ tool: runtime, code: 'source reviewed by the user' }),
+      )
+      f.execute.mockResolvedValue({
+        output: 'Approval cancelled; code did not run',
+        ok: false,
+        halt: true,
+      })
+      const result = await runAgent(f)
+      expect(f.execute).toHaveBeenCalledTimes(1)
+      expect(f.plan).toHaveBeenCalledTimes(1)
+      expect(result.limited).toBe(false)
+      expect(f.steps[0]?.status).toBe('error')
+    },
+  )
+  it('explains unavailable and unsupported languages without invoking a fallback', async () => {
+    for (const language of ['Rust', 'Python', 'Go', 'C++']) {
+      const f = { ...fixture(), question: `Use ${language} to calculate 37 * 19` }
+      await runAgent(f)
+      expect(f.plan).not.toHaveBeenCalled()
+      expect(f.execute).not.toHaveBeenCalled()
+      expect(agentFailure(f.question, f.steps)).toMatch(/unavailable|not supported/)
+    }
+  })
+  it('finishes from real evidence when the planner repeats a successful program', async () => {
+    const f = {
+      ...fixture(),
+      question: 'Use Rust to calculate 37 * 19',
+      options: { maxSteps: 4, javascript: true, host: true },
+      availableRuntimes: ['rust'],
+    }
+    f.plan.mockResolvedValue(
+      JSON.stringify({ tool: 'rust', code: 'fn main(){println!("{}",37*19);}' }),
+    )
+    f.execute.mockResolvedValue({ output: 'exitCode 0, stdout 703', ok: true })
+    expect((await runAgent(f)).limited).toBe(false)
+    expect(f.steps).toHaveLength(1)
+    expect(f.execute).toHaveBeenCalledTimes(1)
+    expect(f.plan).toHaveBeenCalledTimes(2)
+  })
   it('withholds claimed validation when the requested tool did not succeed', () => {
     const failed: AgentStep[] = [
       {

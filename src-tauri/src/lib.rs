@@ -2,6 +2,7 @@ mod acceleration;
 mod agent;
 mod ai;
 mod device;
+mod host_runtime;
 mod keyword_search;
 mod memory;
 mod rag;
@@ -91,6 +92,7 @@ fn toggle_window(window: &WebviewWindow) {
 
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
+    app.state::<host_runtime::HostRuntimes>().shutdown();
     app.state::<ai::Inference>().shutdown();
     app.state::<rag::Rag>().shutdown();
     app.exit(0);
@@ -101,6 +103,7 @@ pub fn run() {
         .manage(WindowState {
             shortcut_error: Mutex::new(None),
         })
+        .manage(host_runtime::HostRuntimes::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -178,6 +181,11 @@ pub fn run() {
             agent::agent_clock,
             agent::agent_javascript,
             agent::agent_host_info,
+            host_runtime::host_runtimes,
+            host_runtime::prepare_host_run,
+            host_runtime::approve_host_run,
+            host_runtime::execute_host_run,
+            host_runtime::cancel_host_run,
             usage::usage_status,
             memory::read_memory,
             memory::write_memory,
@@ -209,6 +217,7 @@ pub fn run() {
         .expect("Defrag AI could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<host_runtime::HostRuntimes>().shutdown();
                 app.state::<ai::Inference>().shutdown();
                 app.state::<rag::Rag>().shutdown();
             }

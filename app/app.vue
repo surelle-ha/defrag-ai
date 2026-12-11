@@ -420,6 +420,7 @@ async function copy(id: string, text: string) {
   }
 }
 function keydown(event: KeyboardEvent) {
+  if (d.hostApproval.value) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     if (onboarded.value && !customize.value) {
@@ -1019,6 +1020,12 @@ watch(currentId, async () => {
         />
       </div>
     </Transition>
+    <HostRunDialog
+      v-if="d.hostApproval.value"
+      :run="d.hostApproval.value"
+      :working="d.approvingHost.value"
+      @decision="d.decideHostRun"
+    />
     <GlobalSearch
       v-if="searchOpen"
       :state="d"

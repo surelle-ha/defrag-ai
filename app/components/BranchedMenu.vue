@@ -28,6 +28,7 @@ export interface BranchedMenuChild {
 
 export interface BranchedMenuItem {
   label: string
+  icon?: IconArray | Component
   value?: string
   children?: BranchedMenuChild[]
 }
@@ -229,7 +230,15 @@ const navStyle = computed(
         :data-active="!item.children && (item.value ?? item.label) === active ? '' : undefined"
         @click="item.children ? toggle(i) : select(item.value ?? item.label, item)"
       >
-        {{ item.label }}
+        <span class="branched-menu-heading"
+          ><span v-if="item.icon" aria-hidden="true"
+            ><HugeiconsIcon v-if="isIconData(item.icon)" :icon="item.icon" :size="14" /><component
+              :is="item.icon"
+              v-else
+              :size="14"
+              :stroke-width="1.6" /></span
+          >{{ item.label }}</span
+        >
       </button>
       <div
         v-if="item.children"
@@ -284,7 +293,7 @@ const navStyle = computed(
                   :size="16"
                   :stroke-width="1.8"
                 />
-                <component :is="kid.icon" v-else />
+                <component :is="kid.icon" v-else :size="14" :stroke-width="1.6" />
               </span>
               <span class="whitespace-nowrap">{{ kid.label }}</span>
             </button>

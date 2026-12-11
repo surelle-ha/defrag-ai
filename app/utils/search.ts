@@ -22,7 +22,8 @@ export const SEARCH_PAGES = [
   {
     target: 'agent',
     title: 'Tools & agent',
-    description: 'Current time, local JavaScript validation, live weather and tool permissions',
+    description:
+      'Current time, JavaScript, Python, Rust, Node.js runtimes, live weather and tool permissions',
     keywords: 'agentic autonomous code execution runtime clock date timezone assert tools steps',
   },
   {

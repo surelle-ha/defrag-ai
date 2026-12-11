@@ -1,6 +1,22 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import { Check, Download, X, Cpu, Trash2 } from '@lucide/vue'
+import {
+  Check,
+  Download,
+  X,
+  Cpu,
+  Trash2,
+  Gauge,
+  Database,
+  Globe,
+  Workflow,
+  SlidersHorizontal,
+  Brain,
+  Info,
+  Shield,
+  MessageSquare,
+  LayoutDashboard,
+} from '@lucide/vue'
 import type { useDefrag } from '~/composables/useDefrag'
 import { MEMORY_PROFILES, memoryBudget } from '~/utils/memory'
 import { version as appVersion } from '../../package.json'
@@ -55,22 +71,24 @@ const panel = ref<HTMLElement>()
 const items = [
   {
     label: 'Workspace',
+    icon: LayoutDashboard,
     children: [
-      { value: 'models', label: 'Models & device' },
-      { value: 'performance', label: 'Performance' },
-      { value: 'rag', label: 'RAG Engine' },
-      { value: 'web', label: 'Web search' },
-      { value: 'agent', label: 'Tools & agent' },
-      { value: 'preferences', label: 'Preferences' },
-      { value: 'memories', label: 'Memories' },
-      { value: 'about', label: 'About' },
+      { value: 'models', label: 'Models & device', icon: Cpu },
+      { value: 'performance', label: 'Performance', icon: Gauge },
+      { value: 'rag', label: 'RAG Engine', icon: Database },
+      { value: 'web', label: 'Web search', icon: Globe },
+      { value: 'agent', label: 'Tools & agent', icon: Workflow },
+      { value: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
+      { value: 'memories', label: 'Memories', icon: Brain },
+      { value: 'about', label: 'About', icon: Info },
     ],
   },
   {
     label: 'Privacy',
+    icon: Shield,
     children: [
-      { value: 'window', label: 'Window & capture' },
-      { value: 'history', label: 'Conversations' },
+      { value: 'window', label: 'Window & capture', icon: Shield },
+      { value: 'history', label: 'Conversations', icon: MessageSquare },
     ],
   },
 ]
@@ -138,6 +156,7 @@ onMounted(async () => {
     <div class="settings-layout">
       <aside class="settings-nav">
         <BranchedMenu
+          aria-label="Settings sections"
           :items="items"
           :default-open="[0, 1]"
           :default-active="category"

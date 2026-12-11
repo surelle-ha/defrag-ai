@@ -52,6 +52,56 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
     checks executed; they do not establish that the entire solution is correct. Code and output are
     visible in the activity panel and saved with remembered chats.
   </p>
+  <h4>Host runtimes</h4>
+  <div class="setting-row">
+    <div>
+      <strong>Reviewed host execution</strong>
+      <p>
+        Request Python, Rust, or Node.js explicitly. Review the exact source and commands before
+        each run. These programs have your Windows account permissions, including files and network
+        access; they are not sandboxed.
+      </p>
+    </div>
+    <button
+      class="toggle"
+      role="switch"
+      aria-label="Agent host runtimes"
+      :aria-checked="!!state.agentOptions.value.host"
+      :class="{ on: state.agentOptions.value.host }"
+      :disabled="state.busy.value"
+      @click="state.agentOptions.value.host = !state.agentOptions.value.host"
+    >
+      <span />
+    </button>
+  </div>
+  <div
+    v-for="runtime in state.hostRuntimes.value"
+    :key="runtime.id"
+    class="setting-row host-runtime-row"
+  >
+    <div>
+      <strong>{{ runtime.name }}</strong>
+      <p>{{ runtime.version }}</p>
+      <code v-if="runtime.executable">{{ runtime.executable }}</code>
+      <p v-else>Install from {{ runtime.setupUrl }}, then restart the app and refresh detection.</p>
+    </div>
+    <span class="model-tag">{{ runtime.available ? 'Ready · ask per run' : 'Not installed' }}</span>
+  </div>
+  <button
+    class="secondary-button"
+    :disabled="state.runtimeLoading.value || state.busy.value"
+    @click="state.refreshRuntimes"
+  >
+    {{ state.runtimeLoading.value ? 'Detecting runtimes…' : 'Refresh runtimes' }}
+  </button>
+  <p class="setting-caption">
+    Python runs with isolated imports and assertions enabled. Rust compiles a standalone
+    standard-library program with assertions enabled. Node.js supports built-in CommonJS modules. No
+    packages are downloaded. Programs stop after 10 seconds; Rust compilation gets 30 seconds.
+    Process trees have a 1 GB memory limit and bounded output. Stop cancels the active process tree.
+    Missing or unsupported languages produce an explicit error; another runtime is never silently
+    substituted.
+  </p>
   <h4>Tool permissions</h4>
   <p class="setting-caption">
     Clock and basic device details stay local. Library tools require the Library switch. Public

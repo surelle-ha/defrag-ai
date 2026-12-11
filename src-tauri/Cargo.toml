@@ -1,6 +1,6 @@
 [package]
 name = "defrag-ai"
-version = "0.7.0"
+version = "0.8.0"
 description = "A local AI workspace with Windows capture protection"
 authors = ["Defrag AI"]
 edition = "2021"
@@ -34,4 +34,4 @@ chrono = { version = "0.4", features = ["clock"] }
 rquickjs = { version = "0.15", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Security"] }

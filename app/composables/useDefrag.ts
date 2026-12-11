@@ -8,6 +8,8 @@ import {
   DEFAULT_AGENT_OPTIONS,
   type AgentAction,
   type AgentStep,
+  type HostRuntime,
+  type HostApproval,
 } from '~/utils/agent'
 import { titleDue, parseTitle, titleMessages } from '~/utils/titles'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
@@ -66,6 +68,73 @@ export function useDefrag() {
   const webSearch = ref(false)
   const agentEnabled = ref(false)
   const agentOptions = ref({ ...DEFAULT_AGENT_OPTIONS })
+  const hostRuntimes = ref<HostRuntime[]>([])
+  const hostApproval = ref<HostApproval | null>(null)
+  const approvingHost = ref(false)
+  const runtimeLoading = ref(false)
+  let hostDecision: ((approved: boolean) => void) | null = null
+  let activeHostRun = ''
+  let runtimeRefresh: Promise<void> | null = null
+  async function refreshRuntimes() {
+    if (!native.value) return
+    if (runtimeRefresh) return runtimeRefresh
+    runtimeLoading.value = true
+    runtimeRefresh = (async () => {
+      try {
+        hostRuntimes.value = (await invoke<HostRuntime[]>('host_runtimes', { refresh: true })) || []
+      } catch (e) {
+        fail(e)
+      } finally {
+        runtimeLoading.value = false
+        runtimeRefresh = null
+      }
+    })()
+    return runtimeRefresh
+  }
+  async function decideHostRun(approved: boolean) {
+    const preview = hostApproval.value
+    if (!preview || approvingHost.value) return
+    approvingHost.value = true
+    try {
+      if (approved) await invoke('approve_host_run', { id: preview.id })
+      else await invoke('cancel_host_run', { id: preview.id })
+      hostDecision?.(approved)
+    } catch (e) {
+      fail(e)
+      hostDecision?.(false)
+    } finally {
+      hostDecision = null
+      hostApproval.value = null
+      approvingHost.value = false
+    }
+  }
+  async function executeHost(action: AgentAction) {
+    const preview = await invoke<HostApproval>('prepare_host_run', {
+      runtime: action.tool,
+      code: action.code,
+    })
+    activeHostRun = preview.id
+    try {
+      if (stopRequested) {
+        await invoke('cancel_host_run', { id: preview.id })
+        return { output: 'Stopped before approval.', ok: false, halt: true }
+      }
+      const approved = await new Promise<boolean>((resolve) => {
+        hostDecision = resolve
+        hostApproval.value = preview
+      })
+      if (!approved || stopRequested)
+        return {
+          output: 'Host code was not executed: approval was cancelled.',
+          ok: false,
+          halt: true,
+        }
+      const output = await invoke<{ ok: boolean }>('execute_host_run', { id: preview.id })
+      return { output: JSON.stringify(output), ok: output.ok }
+    } finally {
+      activeHostRun = ''
+    }
+  }
   const autoTitles = ref(true)
   const acceleration = ref<{
     settings: { mode: string; threads: number; gpuLayers: number }
@@ -432,6 +501,7 @@ export function useDefrag() {
           notify('No web results', 'The search provider returned no references.', 'info')
       }
       if (agentEnabled.value && !activeModel.value?.images) {
+        if (runtimeLoading.value || !hostRuntimes.value.length) await refreshRuntimes()
         assistant().steps = []
         let actionCount = 0
         const sourceBudget = Math.min(1400, Math.floor(contextSize * 0.18))
@@ -442,6 +512,7 @@ export function useDefrag() {
             .map((m) => `${m.role}: ${m.content.slice(0, 350)}`)
             .join('\n'),
           options: { ...agentOptions.value },
+          availableRuntimes: hostRuntimes.value.filter((r) => r.available).map((r) => r.id),
           web: webSearch.value,
           library: librarySearch.value,
           steps: assistant().steps!,
@@ -470,6 +541,7 @@ export function useDefrag() {
             return result.content
           },
           execute: async (action: AgentAction) => {
+            if (['python', 'rust', 'node'].includes(action.tool)) return executeHost(action)
             if (action.tool === 'javascript') {
               const output = await invoke<{ ok: boolean; assertionsPassed: number }>(
                 'agent_javascript',
@@ -861,6 +933,10 @@ export function useDefrag() {
   }
   async function stop() {
     stopRequested = true
+    if (activeHostRun) await invoke('cancel_host_run', { id: activeHostRun }).catch(fail)
+    hostDecision?.(false)
+    hostDecision = null
+    hostApproval.value = null
     if (chatRequest) await invoke('cancel_request', { requestId: chatRequest }).catch(fail)
   }
   async function download(name: string) {
@@ -959,6 +1035,7 @@ export function useDefrag() {
     void usage.sync(conversations.value)
     if (!currentId.value) newChat()
     if (native.value) {
+      void refreshRuntimes()
       try {
         const saved = await invoke<{ markdown: string | null; path: string }>('read_memory')
         memoryPath.value = saved.path
@@ -1051,6 +1128,12 @@ export function useDefrag() {
     webSearch,
     agentEnabled,
     agentOptions,
+    hostRuntimes,
+    hostApproval,
+    approvingHost,
+    runtimeLoading,
+    refreshRuntimes,
+    decideHostRun,
     autoTitles,
     acceleration,
     saveAcceleration,

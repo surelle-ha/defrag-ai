@@ -14,6 +14,10 @@ defineProps<{ steps: AgentStep[]; limited?: boolean }>()
 const names: Record<string, string> = {
   clock: 'Current time',
   javascript: 'JavaScript validation',
+  python: 'Python execution',
+  rust: 'Rust compilation & execution',
+  node: 'Node.js execution',
+  runtime: 'Runtime availability',
   host_info: 'Device information',
   weather: 'Live weather',
   web_search: 'Web search',

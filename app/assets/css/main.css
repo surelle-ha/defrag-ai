@@ -3566,3 +3566,73 @@ progress {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.branched-menu-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.branched-menu-heading > span {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.host-run-backdrop {
+  z-index: 150;
+}
+.host-run-dialog {
+  width: min(760px, calc(100vw - 40px));
+  max-height: calc(100dvh - 64px);
+  overflow: auto;
+}
+.host-run-dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-transform: capitalize;
+}
+.host-run-dialog > p svg {
+  display: inline;
+  vertical-align: text-bottom;
+  margin-right: 4px;
+}
+.host-run-meta {
+  display: grid;
+  gap: 5px;
+  margin: 16px 0;
+  font-size: 11px;
+  color: var(--text-muted, #999);
+  overflow-wrap: anywhere;
+}
+.host-run-dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.host-run-source {
+  padding: 18px;
+  background: #111;
+  border-radius: 10px;
+  max-height: 36vh;
+  overflow: auto;
+  color: #dedede;
+}
+.host-run-dialog details {
+  margin: 14px 0;
+  color: #aaa;
+  font-size: 12px;
+}
+.host-run-dialog details summary {
+  cursor: pointer;
+}
+.host-runtime-row code {
+  display: block;
+  max-width: 380px;
+  overflow-wrap: anywhere;
+  font-size: 10px;
+  color: #888;
+}
+.host-runtime-row .model-tag {
+  flex-shrink: 0;
+}
