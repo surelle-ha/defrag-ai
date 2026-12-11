@@ -1,6 +1,7 @@
 mod acceleration;
 mod agent;
 mod ai;
+mod desktop_files;
 mod device;
 mod host_runtime;
 mod keyword_search;
@@ -104,6 +105,7 @@ pub fn run() {
             shortcut_error: Mutex::new(None),
         })
         .manage(host_runtime::HostRuntimes::default())
+        .manage(desktop_files::DesktopFiles::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -186,6 +188,10 @@ pub fn run() {
             host_runtime::approve_host_run,
             host_runtime::execute_host_run,
             host_runtime::cancel_host_run,
+            desktop_files::desktop_directory,
+            desktop_files::prepare_desktop_file,
+            desktop_files::cancel_desktop_file,
+            desktop_files::create_desktop_file,
             usage::usage_status,
             memory::read_memory,
             memory::write_memory,

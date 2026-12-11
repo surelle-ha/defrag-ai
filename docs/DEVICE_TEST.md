@@ -1,4 +1,12 @@
-# Defrag AI 0.8.0 verification
+# Defrag AI 0.8.1 verification
+
+- **57 frontend tests**, Nuxt typecheck, formatting checks, and **21 Rust tests** passed. Desktop cases cover natural-language intent, rejecting simulated JavaScript writes, mixed-success completion guards, cancellation, repeated failed calls, filename traversal/device restrictions, byte-for-byte read-back, explicit-name collision errors, unnamed-file numbered previews, expiry and create-only races.
+- **5 native Desktop checks** passed in a dedicated WebView profile: actual Windows Desktop resolution; cancelling previews without a write; real UTF-8/Unicode file creation and read-back; collision and one-use ID enforcement; exact-prompt recovery despite an earlier assistant refusal; UI cancellation; unchanged Library/model IDs and capture affinity **0x11**; and no renderer errors.
+- The exact prompt `can you try to write something in txt file in my desktop` selected `desktop_write` without a programming language and created `defrag-note.txt` containing `Hello from Defrag AI.`. The native receipt verified **21 bytes** and returned a SHA-256 hash. The final response uses that receipt directly, avoiding another model pass that could contradict the successful action. The demonstration file was retained; uniquely named native/cancellation fixtures were removed or never created.
+
+- The final **0.8.1 NSIS package was installed** and all five checks passed again against the installed executable. The exact prompt encountered the demonstration file from development, selected a numbered free filename before review, and verified the newly saved file. The installed payload matches the final build apart from Tauri's expected NSIS bundle marker. The test debugger exited before normal-profile relaunch.
+
+## Earlier 0.8.0 verification
 
 - **52 frontend tests**, Nuxt typecheck, formatting checks, and **19 Rust tests** passed. Runtime cases cover explicit-language detection, rejection before substituted execution, unavailable languages, cancelled approvals, one-use approval IDs, real native assertions, timeout/cancellation, bounded output, and descendant cleanup after the parent exits.
 - **7 native runtime checks** passed with a dedicated WebView profile and Qwen 3 1.7B: detected Python/Rust/Node; blocked unapproved/cancelled/reused IDs; computed **37 × 19 = 703** in all three runtimes; reported failed assertions with nonzero exits; stopped a running Python loop; verified every Settings branch/item has an icon; and exercised actual model-generated Rust through the review dialog plus Python approval cancellation. No renderer errors occurred. Existing Library document and model IDs were preserved.

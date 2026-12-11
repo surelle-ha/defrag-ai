@@ -420,7 +420,7 @@ async function copy(id: string, text: string) {
   }
 }
 function keydown(event: KeyboardEvent) {
-  if (d.hostApproval.value) return
+  if (d.hostApproval.value || d.desktopApproval.value) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     if (onboarded.value && !customize.value) {
@@ -1026,6 +1026,23 @@ watch(currentId, async () => {
       :working="d.approvingHost.value"
       @decision="d.decideHostRun"
     />
+    <ConfirmDialog
+      v-if="d.desktopApproval.value"
+      title="Create Desktop text file?"
+      :description="
+        'Create a new file at ' +
+        d.desktopApproval.value.path +
+        '. Existing files are never overwritten. The app will read the new file back to verify its contents.'
+      "
+      confirm-label="Create file"
+      :working="d.creatingDesktopFile.value"
+      @cancel="d.decideDesktopFile(false)"
+      @confirm="d.decideDesktopFile(true)"
+    >
+      <pre class="desktop-file-preview">{{
+        d.desktopApproval.value.content || '(Empty text file)'
+      }}</pre>
+    </ConfirmDialog>
     <GlobalSearch
       v-if="searchOpen"
       :state="d"

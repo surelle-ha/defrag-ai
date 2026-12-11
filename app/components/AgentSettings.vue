@@ -55,11 +55,12 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
   <h4>Host runtimes</h4>
   <div class="setting-row">
     <div>
-      <strong>Reviewed host execution</strong>
+      <strong>Reviewed host actions</strong>
       <p>
-        Request Python, Rust, or Node.js explicitly. Review the exact source and commands before
-        each run. These programs have your Windows account permissions, including files and network
-        access; they are not sandboxed.
+        Desktop text files use a native create-and-verify action without requiring Python. Other
+        host programs require an explicit Python, Rust, or Node.js request. Review the exact source
+        and commands before each run. These programs have your Windows account permissions,
+        including files and network access; they are not sandboxed.
       </p>
     </div>
     <button

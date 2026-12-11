@@ -4,12 +4,15 @@ import { chooseLoader } from '~/utils/generation'
 import {
   runAgent,
   agentFailure,
+  desktopWriteRequested,
+  desktopWriteCompletion,
   readAgentOptions,
   DEFAULT_AGENT_OPTIONS,
   type AgentAction,
   type AgentStep,
   type HostRuntime,
   type HostApproval,
+  type DesktopApproval,
 } from '~/utils/agent'
 import { titleDue, parseTitle, titleMessages } from '~/utils/titles'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
@@ -70,6 +73,51 @@ export function useDefrag() {
   const agentOptions = ref({ ...DEFAULT_AGENT_OPTIONS })
   const hostRuntimes = ref<HostRuntime[]>([])
   const hostApproval = ref<HostApproval | null>(null)
+  const desktopApproval = ref<DesktopApproval | null>(null)
+  const creatingDesktopFile = ref(false)
+  let desktopDecision: ((result: { output: string; ok: boolean; halt?: boolean }) => void) | null =
+    null
+  async function decideDesktopFile(approved: boolean) {
+    const preview = desktopApproval.value
+    if (!preview || creatingDesktopFile.value) return
+    creatingDesktopFile.value = true
+    try {
+      if (!approved) {
+        await invoke('cancel_desktop_file', { id: preview.id })
+        desktopDecision?.({
+          output: 'File creation was cancelled. Nothing was written.',
+          ok: false,
+          halt: true,
+        })
+      } else {
+        const receipt = await invoke<{ verified: boolean }>('create_desktop_file', {
+          id: preview.id,
+        })
+        desktopDecision?.({ output: JSON.stringify(receipt), ok: receipt.verified })
+      }
+    } catch (e) {
+      desktopDecision?.({ output: String(e), ok: false, halt: true })
+    } finally {
+      desktopDecision = null
+      desktopApproval.value = null
+      creatingDesktopFile.value = false
+    }
+  }
+  async function executeDesktopFile(action: AgentAction, question: string) {
+    const preview = await invoke<DesktopApproval>('prepare_desktop_file', {
+      filename: action.filename,
+      content: action.content,
+      unique: !/\.txt\b/i.test(question),
+    })
+    if (stopRequested) {
+      await invoke('cancel_desktop_file', { id: preview.id })
+      return { output: 'Stopped. Nothing was written.', ok: false, halt: true }
+    }
+    return new Promise<{ output: string; ok: boolean; halt?: boolean }>((resolve) => {
+      desktopDecision = resolve
+      desktopApproval.value = preview
+    })
+  }
   const approvingHost = ref(false)
   const runtimeLoading = ref(false)
   let hostDecision: ((approved: boolean) => void) | null = null
@@ -506,6 +554,9 @@ export function useDefrag() {
         let actionCount = 0
         const sourceBudget = Math.min(1400, Math.floor(contextSize * 0.18))
         const executed = await runAgent({
+          desktopDirectory: desktopWriteRequested(text)
+            ? await invoke<string>('desktop_directory')
+            : undefined,
           question: text,
           recent: conversation.messages
             .slice(-6, -1)
@@ -541,6 +592,7 @@ export function useDefrag() {
             return result.content
           },
           execute: async (action: AgentAction) => {
+            if (action.tool === 'desktop_write') return executeDesktopFile(action, text)
             if (['python', 'rust', 'node'].includes(action.tool)) return executeHost(action)
             if (action.tool === 'javascript') {
               const output = await invoke<{ ok: boolean; assertionsPassed: number }>(
@@ -589,6 +641,12 @@ export function useDefrag() {
         const failure = agentFailure(text, assistant().steps!)
         if (failure) {
           assistant().content = failure
+          assistant().state = 'complete'
+          return
+        }
+        const fileCompletion = desktopWriteCompletion(assistant().steps!)
+        if (fileCompletion) {
+          assistant().content = fileCompletion
           assistant().state = 'complete'
           return
         }
@@ -933,6 +991,16 @@ export function useDefrag() {
   }
   async function stop() {
     stopRequested = true
+    if (desktopApproval.value && !creatingDesktopFile.value) {
+      await invoke('cancel_desktop_file', { id: desktopApproval.value.id }).catch(fail)
+      desktopDecision?.({
+        output: 'Stopped before file creation. Nothing was written.',
+        ok: false,
+        halt: true,
+      })
+      desktopDecision = null
+      desktopApproval.value = null
+    }
     if (activeHostRun) await invoke('cancel_host_run', { id: activeHostRun }).catch(fail)
     hostDecision?.(false)
     hostDecision = null
@@ -1130,6 +1198,9 @@ export function useDefrag() {
     agentOptions,
     hostRuntimes,
     hostApproval,
+    desktopApproval,
+    creatingDesktopFile,
+    decideDesktopFile,
     approvingHost,
     runtimeLoading,
     refreshRuntimes,

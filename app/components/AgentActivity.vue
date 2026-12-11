@@ -17,6 +17,7 @@ const names: Record<string, string> = {
   python: 'Python execution',
   rust: 'Rust compilation & execution',
   node: 'Node.js execution',
+  desktop_write: 'Create Desktop text file',
   runtime: 'Runtime availability',
   host_info: 'Device information',
   weather: 'Live weather',

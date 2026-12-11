@@ -8,6 +8,14 @@ The interface uses a neutral black/charcoal palette with white accents. Anime.js
 
 The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, and welcome screen. AI responses use a generic sparkles icon. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
 
+## Desktop text files (0.8.1)
+
+With **Agent** enabled, ask naturally: `can you try to write something in txt file in my desktop`. The native Desktop file action needs no interpreter or named programming language. Defrag previews the destination and text, creates a new UTF-8 `.txt` file after **Create file**, and reads it back to verify its contents. Windows supplies the actual Desktop location, including redirected/OneDrive desktops. Existing files are never overwritten. If no filename was requested and the suggested name is taken, a free numbered name is chosen before review. Cancelling writes nothing.
+
+The final success message comes from the verified native receipt. An unrelated JavaScript success cannot mask a failed file action, and identical failed actions stop without exhausting the tool budget. Arbitrary Python/Rust/Node programs keep their separate code-review flow; this text-file action does not grant general filesystem execution.
+
+`node scripts/smoke-desktop-file.mjs` checks the exact natural-language request, recovery from a prior false refusal, real Desktop resolution, read-back, preview cancellation, filename validation, collision protection and one-use previews. It removes its uniquely named fixtures and intentionally leaves the model-created demonstration text file on Desktop.
+
 ## Reviewed Python, Rust, and Node.js execution (0.8)
 
 Settings uses a Lucide icon for every branch and item. **Settings → Tools & agent** detects installed Python, Rust, and Node.js runtimes and offers a host-execution switch. Enable **Agent** beside the prompt, then ask, for example: `Use Rust and assert to compute 37 * 19. Give the validated result.` The agent generates a standalone Rust program, shows its exact code and fixed commands for approval, compiles it, runs it, and supplies actual stdout/stderr and exit codes to the answer. Python and Node.js work the same way. Explicit language requests are enforced before execution; an unavailable/unsupported runtime never silently falls back to JavaScript.

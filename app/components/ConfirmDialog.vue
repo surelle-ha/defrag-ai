@@ -48,6 +48,7 @@ onUnmounted(() => previous?.isConnected && previous.focus())
     >
       <h2 id="confirm-title">{{ title }}</h2>
       <p id="confirm-description">{{ description }}</p>
+      <slot />
       <div class="confirm-actions">
         <button class="secondary-button" :disabled="working" @click="emit('cancel')">Cancel</button
         ><button

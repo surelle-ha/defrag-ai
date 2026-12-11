@@ -6,6 +6,8 @@ import {
   readAgentOptions,
   type AgentStep,
   requestedRuntime,
+  desktopWriteRequested,
+  desktopWriteCompletion,
 } from '../../app/utils/agent'
 import { parseTitle, titleDue, titleMessages } from '../../app/utils/titles'
 import type { Conversation } from '../../app/utils/chat'
@@ -25,6 +27,120 @@ function fixture() {
   }
 }
 describe('bounded local agent', () => {
+  it('recognizes Desktop writes without a programming language, but not explanations or script requests', () => {
+    expect(desktopWriteRequested('can you try to write something in txt file in my desktop')).toBe(
+      true,
+    )
+    expect(desktopWriteRequested('Save a text note on my Desktop')).toBe(true)
+    expect(desktopWriteRequested('Why can you not write a txt file on Desktop?')).toBe(false)
+    expect(desktopWriteRequested('Write a Python script to save a file on Desktop')).toBe(false)
+  })
+  it('routes a natural Desktop request to the native file action and refuses simulated JavaScript writes', async () => {
+    const f = {
+      ...fixture(),
+      question: 'can you try to write something in txt file in my desktop',
+      options: { maxSteps: 4, javascript: true, host: true },
+    }
+    f.plan
+      .mockResolvedValueOnce(
+        JSON.stringify({ tool: 'javascript', code: 'return "cannot write to desktop"' }),
+      )
+      .mockResolvedValue(
+        JSON.stringify({ tool: 'desktop_write', filename: 'note.txt', content: 'Hello' }),
+      )
+    f.execute.mockResolvedValue({
+      ok: true,
+      output: JSON.stringify({
+        verified: true,
+        filename: 'note.txt',
+        path: 'C:\\RedirectedDesktop\\note.txt',
+        bytes: 5,
+      }),
+    })
+    const result = await runAgent(f)
+    expect(result.limited).toBe(false)
+    expect(f.execute).toHaveBeenCalledTimes(1)
+    expect(f.execute.mock.calls[0]?.[0].tool).toBe('desktop_write')
+    expect(agentFailure(f.question, f.steps)).toBeNull()
+    expect(desktopWriteCompletion(f.steps)).toContain('C:\\RedirectedDesktop\\note.txt')
+    expect(f.plan.mock.calls[0]?.[0][0].content).toContain('native tool resolves the real Desktop')
+  })
+  it('never treats unrelated JavaScript success as successful Desktop file creation', () => {
+    const steps: AgentStep[] = [
+      {
+        id: 'js',
+        tool: 'javascript',
+        status: 'done',
+        input: 'return true',
+        output: 'true',
+        startedAt: 1,
+      },
+      {
+        id: 'py',
+        tool: 'python',
+        status: 'error',
+        input: 'write file',
+        output: 'runtime blocked',
+        startedAt: 1,
+      },
+    ]
+    expect(agentFailure('Write a txt file on my Desktop', steps)).toContain('did not create')
+    expect(desktopWriteCompletion(steps)).toBeNull()
+    expect(
+      desktopWriteCompletion([
+        {
+          ...steps[0]!,
+          tool: 'desktop_write',
+          output: JSON.stringify({
+            verified: false,
+            path: 'pretend.txt',
+            filename: 'pretend.txt',
+            bytes: 5,
+          }),
+        },
+      ]),
+    ).toBeNull()
+  })
+  it('stops after a cancelled Desktop preview and enforces the host-actions switch', async () => {
+    const f = {
+      ...fixture(),
+      question: 'Write a txt file on my Desktop',
+      options: { maxSteps: 4, javascript: true, host: true },
+    }
+    f.plan.mockResolvedValue(
+      JSON.stringify({ tool: 'desktop_write', filename: 'note.txt', content: 'Hello' }),
+    )
+    f.execute.mockResolvedValue({
+      ok: false,
+      halt: true,
+      output: 'File creation was cancelled. Nothing was written.',
+    })
+    await runAgent(f)
+    expect(f.plan).toHaveBeenCalledTimes(1)
+    expect(agentFailure(f.question, f.steps)).toContain('cancelled')
+    const disabled = { ...fixture(), question: f.question }
+    await runAgent(disabled)
+    expect(disabled.execute).not.toHaveBeenCalled()
+    expect(agentFailure(disabled.question, disabled.steps)).toContain('disabled')
+  })
+  it('stops repeating an identical failed action and keeps its actual error', async () => {
+    const f = {
+      ...fixture(),
+      question: 'Write a txt file on my Desktop',
+      options: { maxSteps: 4, javascript: true, host: true },
+    }
+    f.plan.mockResolvedValue(
+      JSON.stringify({ tool: 'desktop_write', filename: 'note.txt', content: 'Hello' }),
+    )
+    f.execute.mockRejectedValue(new Error('note.txt already exists'))
+    expect((await runAgent(f)).limited).toBe(false)
+    expect(f.steps).toHaveLength(1)
+    expect(f.execute).toHaveBeenCalledTimes(1)
+    expect(agentFailure(f.question, f.steps)).toContain('already exists')
+    expect(() =>
+      parseAgentAction('{"tool":"desktop_write","filename":"a.txt","content":2}'),
+    ).toThrow()
+  })
   it('detects explicit runtime requests without treating explanations as executions', () => {
     expect(requestedRuntime('Use Rust and assert to compute 37 * 19.')).toBe('rust')
     expect(requestedRuntime('Please calculate 37 * 19 in Python.')).toBe('python')

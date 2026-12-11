@@ -3636,3 +3636,17 @@ progress {
 .host-runtime-row .model-tag {
   flex-shrink: 0;
 }
+
+.desktop-file-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 34vh;
+  overflow: auto;
+  padding: 16px;
+  background: #111;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #ddd;
+  margin: 16px 0;
+}
