@@ -1,5 +1,7 @@
 # Defrag AI
 
+[Download the latest Windows release](https://github.com/surelle-ha/defrag-ai/releases/latest).
+
 A quiet local desktop assistant built with **Nuxt 4, Vue, Tauri 2, Rust, pnpm, Tailwind CSS 4, and Lucide**. Downloads GGUF models directly from **Hugging Face** and runs them with bundled **llama.cpp** Windows CPU and Vulkan runtimes. No Ollama, Python, CUDA, HF account, or hosted inference service is required.
 
 The interface uses a neutral black/charcoal palette with white accents. Anime.js animates the welcome screen, new messages, and Settings. Vue Bits ThoughtLine shows local response preparation, SwipeToast handles notifications, and Stepper guides first-open customization. The system’s reduced-motion preference is respected.
@@ -7,6 +9,12 @@ The interface uses a neutral black/charcoal palette with white accents. Anime.js
 ![Defrag AI desktop app](docs/preview.png)
 
 The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, and welcome screen. AI responses use a generic sparkles icon. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
+
+## Build and release pipeline
+
+Main-branch pushes and pull requests run frontend checks, release-metadata tests, Rust tests, and a Windows installer build. Pushing a version tag such as `v0.9.1` runs those checks for the tagged commit, uploads the installer and `SHA256SUMS.txt`, and publishes a GitHub Release. Prerelease tags are marked as prereleases. A published release is preserved on reruns.
+
+The **Publish Windows release** workflow also accepts an existing tag through **Run workflow**. Version files must match the tag. See [release instructions](docs/RELEASING.md).
 
 ## Agent routing, permission drawers and references (0.9.1)
 

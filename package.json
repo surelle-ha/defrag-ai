@@ -20,6 +20,7 @@
     "format": "prettier --ignore-path .gitignore --write .",
     "format:check": "prettier --ignore-path .gitignore --check .",
     "test": "vitest run",
+    "test:release": "node --test tests/release.test.mjs",
     "prepare": "husky",
     "commitlint": "commitlint",
     "test:features": "node scripts/smoke-features.mjs",
