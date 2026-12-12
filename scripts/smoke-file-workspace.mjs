@@ -64,6 +64,10 @@ async function send(text) {
   return page.locator('.assistant .markdown').last().innerText()
 }
 async function toggle(name, on) {
+  if (name === 'Agent mode') {
+    await expect(page.getByRole('switch', { name, exact: true })).toHaveCount(0)
+    return // Agent is always enabled.
+  }
   const button = page.getByRole('switch', { name, exact: true })
   if ((await button.getAttribute('aria-checked')) !== String(on)) await button.click()
 }
@@ -98,7 +102,7 @@ async function submit(question) {
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
 }
 async function waitDialog(name) {
-  const dialog = page.getByRole('alertdialog', { name, exact: true })
+  const dialog = page.getByRole('dialog', { name, exact: true })
   await expect
     .poll(
       async () => {
@@ -217,7 +221,7 @@ try {
       const access = await waitDialog('Allow folder access?')
       await expect(access).toContainText('for this session')
       await page.screenshot({ path: path.join(out, 'folder-access.png') })
-      await access.getByRole('button', { name: 'Allow folder', exact: true }).click()
+      await access.getByRole('button', { name: 'Allow folder for session', exact: true }).click()
       const answer = await complete()
       expect(answer.steps.some((s) => s.tool === 'file_read' && s.status === 'done')).toBe(true)
       expect(answer.content.toLowerCase()).toContain('red')

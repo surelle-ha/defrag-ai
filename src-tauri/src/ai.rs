@@ -601,7 +601,7 @@ pub async fn chat(
     let output_tokens = if title {
         80
     } else if agent {
-        512
+        1536
     } else if compact {
         256
     } else {

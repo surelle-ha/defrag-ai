@@ -23,7 +23,7 @@ const change = computed(() => {
 })
 </script>
 <template>
-  <ConfirmDialog
+  <PermissionDrawer
     :title="access ? 'Allow folder access?' : editing ? 'Review file edit' : 'Create file?'"
     :description="
       access
@@ -32,10 +32,8 @@ const change = computed(() => {
           ? 'The original will be backed up. If the file changed since it was read, saving is blocked so you can review the latest version.'
           : 'Create a new text or code file. Existing files are never overwritten by this action.'
     "
-    :confirm-label="access ? 'Allow folder' : editing ? 'Save changes' : 'Create file'"
     :working="working"
     @cancel="$emit('decision', false)"
-    @confirm="$emit('decision', true)"
   >
     <p class="file-review-path">{{ review.path }}</p>
     <div v-if="editing" class="file-change-panes">
@@ -49,5 +47,18 @@ const change = computed(() => {
       </div>
     </div>
     <pre v-else-if="!access" class="desktop-file-preview">{{ review.after || '(Empty file)' }}</pre>
-  </ConfirmDialog>
+    <template #actions>
+      <p v-if="access" class="setting-caption">
+        Folder reading is allowed for this app session. File changes still require a separate
+        review. Revoke access in Settings → Tools &amp; agent.
+      </p>
+      <div class="confirm-actions">
+        <button class="secondary-button" :disabled="working" @click="$emit('decision', false)">
+          Deny</button
+        ><button class="primary-button" :disabled="working" @click="$emit('decision', true)">
+          {{ access ? 'Allow folder for session' : editing ? 'Save changes' : 'Create file' }}
+        </button>
+      </div>
+    </template>
+  </PermissionDrawer>
 </template>

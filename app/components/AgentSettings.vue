@@ -14,9 +14,10 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
     <span class="model-tag">Always on</span>
   </div>
   <p class="setting-caption">
-    Enable Agent beside Library and Web for a bounded tool loop before the answer. Small models can
-    make poor tool choices; Qwen 3 1.7B or a stronger text model is recommended. The activity panel
-    shows tools, inputs, results, failures, and executed assertions.
+    Agent is always on. The AI decides whether to answer directly or use a tool. Everyday questions,
+    saved details and explanations need no code execution. Python is preferred for general
+    automation; the activity panel shows only actual tool attempts. Library and Web follow their
+    switches.
   </p>
   <label class="field-label"
     >Tool steps per question<select
@@ -59,9 +60,10 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
       <strong>Reviewed host actions</strong>
       <p>
         Desktop text files use a native create-and-verify action without requiring Python. Other
-        host programs require an explicit Python, Rust, or Node.js request. Review the exact source
-        and commands before each run. These programs have your Windows account permissions,
-        including files and network access; they are not sandboxed.
+        host programs use an installed runtime chosen for the task, or the language you request.
+        Review source in the permission drawer, allow once, or allow a runtime for this session.
+        Programs have your Windows account permissions, including files and network access; they are
+        not sandboxed.
       </p>
     </div>
     <button
@@ -87,7 +89,24 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
       <code v-if="runtime.executable">{{ runtime.executable }}</code>
       <p v-else>Install from {{ runtime.setupUrl }}, then restart the app and refresh detection.</p>
     </div>
-    <span class="model-tag">{{ runtime.available ? 'Ready · ask per run' : 'Not installed' }}</span>
+    <label v-if="runtime.available" class="field-label host-permission-label"
+      >Session permission<select
+        :value="state.hostPermissions.value[runtime.id] || 'ask'"
+        :aria-label="`${runtime.name} session permission`"
+        :disabled="state.busy.value"
+        @change="
+          state.setHostPermission(
+            runtime.id,
+            ($event.target as HTMLSelectElement).value as 'ask' | 'allow' | 'deny',
+          )
+        "
+      >
+        <option value="ask">Ask each time</option>
+        <option value="allow">Allow for session</option>
+        <option value="deny">Block for session</option>
+      </select></label
+    >
+    <span v-else class="model-tag">Not installed</span>
   </div>
   <button
     class="secondary-button"
@@ -115,7 +134,7 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
   </p>
   <p class="setting-caption">
     Stop interrupts model planning and prevents new tools. An in-flight weather/search request can
-    take up to its network timeout to finish. Agent mode starts off on each launch and is
-    unavailable for image-only models.
+    take up to its network timeout to finish. Session permissions reset when the app quits.
+    Image-only models answer visual questions; tool planning uses text models.
   </p>
 </template>

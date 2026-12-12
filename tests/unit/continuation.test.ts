@@ -51,6 +51,8 @@ describe('same-bubble response continuation', () => {
       if (cmd === 'protection_status') return { active: true, supported: true, affinity: 17 }
       if (cmd === 'read_memory') return { markdown: '', path: 'fixture/memory.md' }
       if (cmd === 'chat') {
+        if (args.mode === 'agent')
+          return { content: '{"tool":"finish"}', stopped: false, truncated: false }
         requests.push(args)
         if (requests.length === 2)
           requests[0].onEvent.onmessage({ message: { content: 'stale previous-pass chunk' } })

@@ -188,6 +188,8 @@ pub fn run() {
             host_runtime::host_runtimes,
             host_runtime::prepare_host_run,
             host_runtime::approve_host_run,
+            host_runtime::host_permissions,
+            host_runtime::set_host_permission,
             host_runtime::execute_host_run,
             host_runtime::cancel_host_run,
             desktop_files::desktop_directory,

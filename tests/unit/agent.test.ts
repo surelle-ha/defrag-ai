@@ -10,6 +10,10 @@ import {
   desktopWriteCompletion,
   fileIntent,
   fileWriteCompletion,
+  missingOperationInput,
+  hostResultEvidence,
+  runtimeCompletion,
+  needsLocalEvidence,
 } from '../../app/utils/agent'
 import { parseTitle, titleDue, titleMessages } from '../../app/utils/titles'
 import type { Conversation } from '../../app/utils/chat'
@@ -29,6 +33,56 @@ function fixture() {
   }
 }
 describe('bounded local agent', () => {
+  it('preserves real runtime output rather than asking the model to rewrite hashes or paths', () => {
+    const output = hostResultEvidence({
+      ok: true,
+      runtime: 'python',
+      executedAt: 'test',
+      phases: [
+        {
+          phase: 'run',
+          result: {
+            stdout: 'actual-digest\n```\n<path>\n',
+            stderr: '',
+            exitCode: 0,
+            timedOut: false,
+            cancelled: false,
+            outputLimited: false,
+          },
+        },
+      ],
+    })
+    const step: AgentStep = {
+      id: 's',
+      tool: 'python',
+      status: 'done',
+      input: 'real code',
+      output: JSON.stringify(output),
+      startedAt: 0,
+    }
+    expect(runtimeCompletion([step])).toContain('````text\nactual-digest\n```\n<path>\n````')
+    const bounded = hostResultEvidence({
+      ok: true,
+      runtime: 'python',
+      executedAt: 'test',
+      phases: [
+        {
+          phase: 'run',
+          result: {
+            stdout: '"\\'.repeat(8000),
+            stderr: 'warning'.repeat(1000),
+            exitCode: 0,
+            timedOut: false,
+            cancelled: false,
+            outputLimited: false,
+          },
+        },
+      ],
+    })
+    expect(JSON.stringify(bounded).length).toBeLessThan(8000)
+    expect(bounded.outputTruncated).toBe(true)
+    expect(JSON.parse(JSON.stringify(bounded)).stdout.length).toBeGreaterThan(0)
+  })
   it('normalizes common file-tool names and parameter casing without enabling unknown tools', () => {
     expect(
       parseAgentAction(JSON.stringify({ name: 'read_file', arguments: { path: 'Documents/a.md' } }))
@@ -285,6 +339,76 @@ describe('bounded local agent', () => {
     expect(requestedRuntime('Explain Rust ownership and Python imports.')).toBeNull()
     expect(requestedRuntime('Explain how to use Rust.')).toBeNull()
     expect(requestedRuntime('Can you use Python to validate 37 * 19?')).toBe('python')
+    expect(requestedRuntime('Generate hash using python')).toBe('python')
+    expect(requestedRuntime('Find projects using Python')).toBe('python')
+    expect(requestedRuntime('Scan my entire PC for Rust projects')).toBeNull()
+  })
+  it('allows automatic Python selection for host automation without a language command', async () => {
+    const f = {
+      ...fixture(),
+      question: 'Scan my entire PC and look for Rust projects',
+      options: { maxSteps: 4, javascript: true, host: true },
+      availableRuntimes: ['python', 'rust'],
+    }
+    f.plan
+      .mockResolvedValueOnce(
+        JSON.stringify({ tool: 'project_search', projectType: 'rust', path: 'pc' }),
+      )
+      .mockResolvedValue('{"tool":"finish"}')
+    f.execute.mockResolvedValue({
+      output: '{"matches":["D:/Work/app/Cargo.toml"],"partial":true}',
+      ok: true,
+    })
+    await runAgent(f)
+    expect(f.execute).toHaveBeenCalledTimes(1)
+    expect(f.execute.mock.calls[0][0].tool).toBe('python')
+    expect(agentFailure(f.question, f.steps)).toBeNull()
+  })
+  it('lets the model answer knowledge and personal recall directly without tool activity', async () => {
+    for (const question of [
+      'What is my name?',
+      'Explain Rust borrowing',
+      'Write a friendly greeting',
+    ]) {
+      const f = { ...fixture(), question }
+      f.plan.mockResolvedValue('{"tool":"finish"}')
+      await runAgent(f)
+      expect(f.execute).not.toHaveBeenCalled()
+      expect(f.steps).toHaveLength(0)
+      expect(f.plan.mock.calls[0][0][0].content).toContain('Decide whether the user needs')
+    }
+  })
+  it('routes direct answers and missing inputs before generating programs', async () => {
+    const f = {
+      ...fixture(),
+      question: 'Convert a temperature',
+      options: { maxSteps: 4, javascript: true, host: true },
+      availableRuntimes: ['python'],
+    }
+    f.plan.mockResolvedValue('{"route":"clarify","question":"What text should I hash?"}')
+    const result = await runAgent(f)
+    expect(result.clarification).toBe('What text should I hash?')
+    expect(f.steps).toHaveLength(0)
+    expect(f.execute).not.toHaveBeenCalled()
+    expect(agentFailure(f.question, f.steps)).toBeNull()
+    f.plan.mockResolvedValue('{"route":"answer"}')
+    await runAgent({ ...f, question: 'What is my name?' })
+    expect(f.execute).not.toHaveBeenCalled()
+  })
+  it('does not let a generated hash program invent sample input', () => {
+    expect(missingOperationInput('Generate hash using python')).toContain('What text or file')
+    expect(missingOperationInput('Generate SHA256 hash of "orbit" using python')).toBeNull()
+    expect(missingOperationInput('Generate hash using Python of "orbit"')).toBeNull()
+    expect(missingOperationInput('Hash hello using Python')).toBeNull()
+    expect(missingOperationInput('Explain Python hashing')).toBeNull()
+    expect(missingOperationInput('Generate a random hash using Python')).toBeNull()
+    expect(missingOperationInput('Hash it using Python', 'user: the text is orbit')).toBeNull()
+  })
+  it('requires actual local evidence for device discovery while leaving explanations to the model', () => {
+    expect(needsLocalEvidence('Can you scan my entire PC and look for Rust projects?')).toBe(true)
+    expect(needsLocalEvidence('Find Rust projects under D:/Workspace')).toBe(true)
+    expect(needsLocalEvidence('How do I scan my entire PC?')).toBe(false)
+    expect(needsLocalEvidence('What is my name?')).toBe(false)
   })
   it('rejects a substituted runtime before execution and runs the requested Rust', async () => {
     const f = {
@@ -381,6 +505,9 @@ describe('bounded local agent', () => {
     ).toBeNull()
   })
   it('rejects unknown tools and malformed arguments', () => {
+    expect(parseAgentAction('{"tool":"finish","content":{"answer":"from context"}}')).toEqual({
+      tool: 'finish',
+    })
     expect(() => parseAgentAction('{"tool":"shell","code":"whoami"}')).toThrow()
     expect(() => parseAgentAction('{"tool":"javascript"}')).toThrow()
     expect(readAgentOptions('{"maxSteps":100}').maxSteps).toBe(4)

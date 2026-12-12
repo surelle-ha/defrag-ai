@@ -3580,6 +3580,128 @@ progress {
 .host-run-backdrop {
   z-index: 150;
 }
+.permission-backdrop {
+  position: fixed;
+  inset: var(--titlebar-height, 44px) 0 0;
+  z-index: 150;
+  display: flex;
+  justify-content: flex-end;
+  background: #0005;
+  animation: permission-shade 160ms ease-out;
+}
+.permission-drawer {
+  width: min(540px, 100%);
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(150deg, #232329, #18181b 45%);
+  border-left: 1px solid #ffffff14;
+  box-shadow: -18px 0 60px #0005;
+  outline: none;
+  animation: permission-slide 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.permission-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 22px;
+  border-bottom: 1px solid #ffffff0e;
+  color: #aaa5ba;
+  font-size: 11px;
+}
+.permission-header > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.permission-body {
+  padding: 22px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.permission-body h2 {
+  font-size: 18px;
+  font-weight: 500;
+  margin: 0 0 12px;
+}
+.permission-description {
+  font-size: 12px;
+  color: #aaa;
+  line-height: 1.8;
+}
+.permission-body pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.permission-body details {
+  margin: 15px 0;
+  font-size: 11px;
+  color: #999;
+}
+.permission-body summary {
+  cursor: pointer;
+}
+.permission-footer {
+  flex-shrink: 0;
+  padding: 16px 22px 22px;
+  border-top: 1px solid #ffffff12;
+}
+.permission-footer .field-label {
+  margin-top: 0;
+}
+.host-permission-label {
+  width: 170px;
+  flex-shrink: 0;
+  margin: 0;
+}
+.generation-complete {
+  color: #939099;
+  font-size: 11px;
+  margin-bottom: 10px;
+}
+.main {
+  position: relative;
+  isolation: isolate;
+}
+.main::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 50% 42% at 28% 25%, #8f7bd012, transparent 75%),
+    radial-gradient(ellipse 46% 50% at 80% 65%, #648fbe0c, transparent 80%),
+    radial-gradient(ellipse 40% 30% at 55% 15%, #caa48307, transparent 85%);
+}
+@keyframes permission-slide {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@keyframes permission-shade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .permission-drawer,
+  .permission-backdrop {
+    animation: none;
+  }
+}
 .host-run-dialog {
   width: min(760px, calc(100vw - 40px));
   max-height: calc(100dvh - 64px);

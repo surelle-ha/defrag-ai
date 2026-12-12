@@ -64,6 +64,10 @@ async function send(text) {
   return page.locator('.assistant .markdown').last().innerText()
 }
 async function toggle(name, on) {
+  if (name === 'Agent mode') {
+    await expect(page.getByRole('switch', { name, exact: true })).toHaveCount(0)
+    return // Agent is always enabled.
+  }
   const button = page.getByRole('switch', { name, exact: true })
   if ((await button.getAttribute('aria-checked')) !== String(on)) await button.click()
 }
@@ -213,12 +217,12 @@ try {
     await toggle('Agent mode', true)
     await input().fill('Use Rust and assert to compute 37 * 19. Give the validated result.')
     await page.getByRole('button', { name: 'Send message', exact: true }).click()
-    const dialog = page.getByRole('alertdialog', { name: 'Review rust code' })
+    const dialog = page.getByRole('dialog', { name: 'Run Rust on your device?' })
     await expect(dialog).toBeVisible({ timeout: 180000 })
     await expect(dialog.locator('.host-run-source')).toContainText('assert')
     await expect(dialog).toContainText('not make it a sandbox')
     await page.screenshot({ path: path.join(out, 'rust-review.png') })
-    await dialog.getByRole('button', { name: 'Run rust', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Run Rust', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toHaveCount(0, {
       timeout: 180000,
     })
@@ -245,9 +249,9 @@ try {
       await newChat()
       await input().fill('Use Python and assert to compute 37 * 19. Give the validated result.')
       await page.getByRole('button', { name: 'Send message', exact: true }).click()
-      const dialog = page.getByRole('alertdialog', { name: 'Review python code' })
+      const dialog = page.getByRole('dialog', { name: 'Run Python on your device?' })
       await expect(dialog).toBeVisible({ timeout: 180000 })
-      await dialog.getByRole('button', { name: 'Cancel run', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Deny once', exact: true }).click()
       await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toHaveCount(
         0,
         { timeout: 180000 },

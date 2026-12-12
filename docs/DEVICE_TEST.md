@@ -1,3 +1,16 @@
+# Defrag AI 0.9.1 verification — 13 December 2026
+
+Pulled `origin/main` through `9b68d71` before making these updates.
+
+- Frontend: **74 tests passed**, including actual read-only Python discovery with Unicode paths, cache exclusions and a junction pointing outside the scan scope. Type checking, Prettier and Git whitespace checks passed.
+- Native Rust: **30 tests passed**, including single-use approval, scoped session grants, revocation, blocking and clearing permissions on shutdown.
+- Dedicated native UI profile: **7 checks passed** (`scripts/smoke-agent-routing.mjs`). Profile recall and knowledge questions used no code; missing hash input prompted a clarification; project discovery selected Python; real SHA-256 bytes were shown unchanged; session approval was reused, revoked and blocked; Library supplied a real inline citation and inspectable source card. No renderer errors occurred.
+- The PC-wide Rust-project request executed a reviewed read-only Python scan. It visited **20,149 folders**, detected **36 matching markers**, and displayed a bounded set while reporting omitted matches, **249 skipped folders**, and a partial result at the eight-second budget. The repository's actual Cargo marker was among the results. This is evidence of discovery, not an exhaustive inventory of the PC.
+- Project scanning uses real markers and prioritizes workspace folders before accessible local drives. It skips cache/system folders and reparse points, bounds output, and reports incomplete coverage. Generic host programs retain their 10-second process limit; session permissions remain memory-only and revocable.
+- UI evidence: `work/agent-routing-smoke/permission-drawer.png`, `chat-light.png`, `library-reference.png`, and `pc-scan.png`. Test output and local paths remain in ignored test artifacts.
+
+Installer target: `src-tauri/target/release/bundle/nsis/Defrag AI_0.9.1_x64-setup.exe`. The existing model downloads and regular app history are separate from the dedicated test profile.
+
 # Defrag AI 0.9.0 verification
 
 - **63 frontend tests**, Nuxt typecheck/formatting, and **28 Rust tests** passed. File workspace cases cover scoped folder grants, permission revocation, canonical path boundaries, stale reads/preview conflicts, create-only races, original backups, exact patching, ambiguous matches, UTF-16 preservation, binary/size restrictions, expiring IDs and contiguous paginated line ranges. Parser tests cover file-tool naming/casing normalization and deny unsupported deletion tools.

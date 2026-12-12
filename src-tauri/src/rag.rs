@@ -551,7 +551,7 @@ pub async fn rag_search(
             .zip(bytes.chunks_exact(4))
             .map(|(a, b)| a * f32::from_le_bytes(b.try_into().unwrap()))
             .sum();
-        if score.is_finite() && score >= options.threshold {
+        if score.is_finite() && (options.mode == "closest" || score >= options.threshold) {
             matches.push((score,json!({"kind":"library","documentId":row.get::<_,String>(0).map_err(|e|e.to_string())?,"title":row.get::<_,String>(1).map_err(|e|e.to_string())?,"page":row.get::<_,i64>(2).map_err(|e|e.to_string())?,"excerpt":row.get::<_,String>(3).map_err(|e|e.to_string())?,"score":score})));
         }
     }
@@ -579,12 +579,34 @@ fn select_passages(matches: Vec<(f32, Value)>, options: &RetrievalOptions) -> Ve
     let mut used = 0;
     let mut result = Vec::new();
     for (_, mut value) in matches {
-        let cost = (value["excerpt"].as_str().unwrap_or_default().len()
+        let mut cost = (value["excerpt"].as_str().unwrap_or_default().len()
             + value["title"].as_str().unwrap_or_default().len())
         .div_ceil(3)
             + 32;
         if used + cost > options.max_tokens {
-            continue;
+            let overhead = value["title"]
+                .as_str()
+                .unwrap_or_default()
+                .len()
+                .div_ceil(3)
+                + 32;
+            let available = options.max_tokens.saturating_sub(used + overhead) * 3;
+            if available < 160 {
+                continue;
+            }
+            let original = value["excerpt"].as_str().unwrap_or_default();
+            let mut end = available.saturating_sub(3).min(original.len());
+            while !original.is_char_boundary(end) {
+                end -= 1;
+            }
+            value["excerpt"] = json!(format!("{}…", &original[..end]));
+            cost = (value["excerpt"].as_str().unwrap_or_default().len()
+                + value["title"].as_str().unwrap_or_default().len())
+            .div_ceil(3)
+                + 32;
+            if used + cost > options.max_tokens {
+                continue;
+            }
         }
         used += cost;
         value["id"] = json!(format!("L{}", result.len() + 1));
@@ -639,5 +661,24 @@ mod tests {
         }
         assert!(dense.ends_with(chunks.last().unwrap()));
         assert_eq!(chunk_text("  "), Vec::<String>::new());
+    }
+    #[test]
+    fn large_passages_are_excerpted_instead_of_losing_the_reference() {
+        let options = RetrievalOptions {
+            max_tokens: 200,
+            ..Default::default()
+        };
+        let selected = select_passages(
+            vec![(
+                0.9,
+                json!({"title":"Notes", "documentId":"real-doc", "page":2, "excerpt":"日本語 orchid ".repeat(200)}),
+            )],
+            &options,
+        );
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0]["documentId"], "real-doc");
+        assert_eq!(selected[0]["id"], "L1");
+        assert!(selected[0]["excerpt"].as_str().unwrap().ends_with('…'));
+        assert!((selected[0]["excerpt"].as_str().unwrap().len() + 5).div_ceil(3) + 32 <= 200);
     }
 }

@@ -8,9 +8,21 @@ The interface uses a neutral black/charcoal palette with white accents. Anime.js
 
 The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, and welcome screen. AI responses use a generic sparkles icon. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
 
+## Agent routing, permission drawers and references (0.9.1)
+
+Host-code and file permissions open in a right-hand drawer below the window controls. Runtime policies can allow a single run, allow one/all runtimes for the app session, deny a run, or block a runtime for the session. Settings → Tools & agent can revoke those choices. Folder access stays scoped to the approved folder; file changes retain their own review.
+
+Agent is always enabled, with no composer toggle. The planner can answer directly from knowledge, conversation, profile and memories. Python can be selected automatically for local discovery, hashing and general automation. Project discovery uses a reusable read-only Python skill that searches real markers (Cargo.toml, pyproject.toml, package.json, go.mod and .NET project files), skips cache/system folders and junctions, and reports bounded partial coverage; there is no requirement to use a special runtime command phrase. A language mentioned as a subject does not request executing that language. Missing inputs should prompt a clarification. Successful host-program output is displayed from real stdout, preserving hashes and paths exactly. Programs still require permission and installed runtimes; no packages are downloaded.
+
+Library retrieval runs whenever its switch is enabled, independently of tool selection. References retain document IDs and page metadata, and long passages are excerpted to fit context instead of dropping the entire reference. Closest mode returns the nearest passages without applying the threshold-mode cutoff. Inline citations and inspectable source cards use only the excerpts supplied to the response.
+
+The chat has a subtle violet/blue ambient light. Progress copy rotates through 384 unique combinations without repeating a full cycle; tool operations keep factual status labels, and completed preparation has one visible label. This is presentation copy rather than a model reasoning transcript.
+
+`node scripts/smoke-agent-routing.mjs` checks the always-on flow, profile recall without code, Python selection, real hash output, session approval/revocation/blocking, drawer layout and Library citations in a dedicated native test profile. PC-wide scans are bounded by program/output limits and must report incomplete coverage honestly; inaccessible files are skipped.
+
 ## Files and folders (0.9)
 
-Enable **Agent** and name a file or folder in chat, for example:
+Agent is always enabled. Name a file or folder in chat, for example:
 
 - `Read Documents/Project/notes.md and summarize it.`
 - `List the files in C:/Work/Project.`
@@ -28,7 +40,7 @@ Existing-file changes require a fresh native read ID. Agent proposes an exact un
 
 ## Desktop text files (0.8.1)
 
-With **Agent** enabled, ask naturally: `can you try to write something in txt file in my desktop`. The native Desktop file action needs no interpreter or named programming language. Defrag previews the destination and text, creates a new UTF-8 `.txt` file after **Create file**, and reads it back to verify its contents. Windows supplies the actual Desktop location, including redirected/OneDrive desktops. Existing files are never overwritten. If no filename was requested and the suggested name is taken, a free numbered name is chosen before review. Cancelling writes nothing.
+Ask naturally: `can you try to write something in txt file in my desktop`. The native Desktop file action needs no interpreter or named programming language. Defrag previews the destination and text, creates a new UTF-8 `.txt` file after **Create file**, and reads it back to verify its contents. Windows supplies the actual Desktop location, including redirected/OneDrive desktops. Existing files are never overwritten. If no filename was requested and the suggested name is taken, a free numbered name is chosen before review. Cancelling writes nothing.
 
 The final success message comes from the verified native receipt. An unrelated JavaScript success cannot mask a failed file action, and identical failed actions stop without exhausting the tool budget. Arbitrary Python/Rust/Node programs keep their separate code-review flow; this text-file action does not grant general filesystem execution.
 
@@ -36,9 +48,9 @@ The final success message comes from the verified native receipt. An unrelated J
 
 ## Reviewed Python, Rust, and Node.js execution (0.8)
 
-Settings uses a Lucide icon for every branch and item. **Settings → Tools & agent** detects installed Python, Rust, and Node.js runtimes and offers a host-execution switch. Enable **Agent** beside the prompt, then ask, for example: `Use Rust and assert to compute 37 * 19. Give the validated result.` The agent generates a standalone Rust program, shows its exact code and fixed commands for approval, compiles it, runs it, and supplies actual stdout/stderr and exit codes to the answer. Python and Node.js work the same way. Explicit language requests are enforced before execution; an unavailable/unsupported runtime never silently falls back to JavaScript.
+Settings uses a Lucide icon for every branch and item. **Settings → Tools & agent** detects installed Python, Rust, and Node.js runtimes and offers a host-execution switch. Ask, for example: `Use Rust and assert to compute 37 * 19. Give the validated result.` The agent generates a standalone Rust program, shows its exact code and fixed commands for approval, compiles it, runs it, and supplies actual stdout/stderr and exit codes to the answer. Python and Node.js work the same way. Explicit language requests are enforced before execution; an unavailable/unsupported runtime never silently falls back to JavaScript.
 
-**Host programs run with your Windows account's permissions, including filesystem and network access. They are not sandboxed.** Cancel the review to run nothing. Each code revision needs approval; there is no permanent approval. The backend stores the reviewed source immutably, expires approvals after five minutes, and consumes each run ID once. The model has no arbitrary executable or shell tool. Python uses `-I -S -B` with assertions enabled, Rust uses `rustc` with standard library only, and Node uses CommonJS built-ins with native addons disabled. No dependencies are downloaded. Embedded JavaScript remains the default for ordinary arithmetic and has no host bindings.
+**Host programs run with your Windows account's permissions, including filesystem and network access. They are not sandboxed.** Cancel the review to run nothing. The permission drawer offers Allow once, always allow this runtime for the app session, allow all host runtimes for the session, deny once, and block a runtime for the session. Session choices are revocable in Tools & agent and reset when the app quits. Without a session grant, each code revision needs approval; there is no permanent approval. The backend stores the reviewed source immutably, expires approvals after five minutes, and consumes each run ID once. The model has no arbitrary executable or shell tool. Python uses `-I -S -B` with assertions enabled, Rust uses `rustc` with standard library only, and Node uses CommonJS built-ins with native addons disabled. No dependencies are downloaded. Embedded JavaScript remains the default for ordinary arithmetic and has no host bindings.
 
 Prerequisites are optional for chat: install [Python](https://www.python.org/downloads/windows/), [Rust](https://www.rust-lang.org/tools/install), or [Node.js](https://nodejs.org/en/download), add them to PATH, restart Defrag, and refresh runtime detection. Rust on Windows also needs Visual Studio C++ x64 tools and a Windows SDK; Defrag detects the installed Microsoft linker environment automatically. The installer does not bundle these external runtimes.
 
@@ -48,9 +60,9 @@ Windows Job Objects bound the process tree to 1 GB and 16 processes, with 10-sec
 
 ## Live time, agents, and automatic titles (0.7)
 
-Every native model request receives a fresh host-clock snapshot: local/UTC time, weekday, and offset. Normal chat includes the host IANA timezone. This works offline with Agent and Web off, and relies on your device clock.
+Every native model request receives a fresh host-clock snapshot: local/UTC time, weekday, and offset. Normal chat includes the host IANA timezone. This works offline without Web or an extra tool call, and relies on your device clock.
 
-Enable **Agent** beside Library/Web for a bounded tool loop before the answer. Tools include the clock, basic device information, JavaScript calculations/assertions, local Library retrieval, public search, and current weather. Settings → Tools & agent selects 2/4/6 steps and enables/disables JavaScript. Agent starts off each launch and requires a text model. Qwen 3 1.7B passed native tests; the 0.6B model made invalid plans/checks in early tests. Tool choice and task completion depend on model capability.
+Agent is always on and decides whether a tool is needed before answering. General knowledge, personal recall, explanations and code samples are answered directly; programs are used for actual computation or requested actions. Tools include the clock, basic device information, JavaScript calculations/assertions, local Library retrieval, public search, and current weather. Settings → Tools & agent selects 2/4/6 steps and enables/disables JavaScript. Text models plan tools automatically; image-only models answer visual questions directly. Python is preferred for general automation, data processing and project discovery, while explicit execution-language requests are honored. Qwen 3 1.7B passed native tests; the 0.6B model made invalid plans/checks in early tests. Tool choice and task completion depend on model capability.
 
 JavaScript uses a fresh embedded QuickJS context: 2-second execution limit, 32 MB interpreter heap, bounded output, and no filesystem, shell, network, Node/Python imports, or DOM. `assert(condition,message)`, `console.log(...)`, and synchronous return values are available. Activity records actual code, output, failed checks, and timings. Entirely failed tool work or missing requested runtime execution/checks produces an explicit failure response instead of a claimed validated result. Passing assertions do not prove the whole solution is correct. Stop cancels planning and prevents new actions; in-flight provider requests can finish up to their timeout.
 

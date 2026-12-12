@@ -54,5 +54,5 @@ export function preferencePrompt(preferences: Preferences) {
     coding: 'I mainly use this assistant for programming. Prefer concrete, correct code examples.',
     learning: 'I mainly use this assistant for learning. Explain unfamiliar concepts clearly.',
   }
-  return `Your assistant name is ${JSON.stringify(preferences.assistantName?.trim().slice(0, 60) || 'Defrag AI')}.${preferences.userName?.trim() ? ` The user's name is ${JSON.stringify(preferences.userName.trim().slice(0, 60))}.` : ''} ${styles[preferences.responseStyle]} ${interests[preferences.useCase]}`
+  return `Your assistant name is ${JSON.stringify(preferences.assistantName?.trim().slice(0, 60) || 'Defrag AI')}. ${styles[preferences.responseStyle]} ${interests[preferences.useCase]}\nUser-shared profile: ${JSON.stringify({ ...(preferences.userName?.trim() ? { userName: preferences.userName.trim().slice(0, 60) } : {}) })}. These values were voluntarily shared in this app. Use them when answering personal questions; do not say you lack access to information supplied here. A newer explicit correction in the conversation takes precedence over profile values and older memories. If a requested detail was never supplied, ask rather than inventing it.`
 }

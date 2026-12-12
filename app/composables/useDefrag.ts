@@ -1,6 +1,7 @@
 import { forkConversation, saveBranch, selectBranch } from '~/utils/versions'
 import { useFileWorkspace } from './useFileWorkspace'
-import { sourceContext, type Source } from '~/utils/sources'
+import { sourceContext, fitSources, type Source } from '~/utils/sources'
+import { nextThinkingLabel } from '~/utils/thinking'
 import { chooseLoader } from '~/utils/generation'
 import {
   runAgent,
@@ -8,6 +9,8 @@ import {
   desktopWriteRequested,
   desktopWriteCompletion,
   fileWriteCompletion,
+  runtimeCompletion,
+  hostResultEvidence,
   readAgentOptions,
   DEFAULT_AGENT_OPTIONS,
   type AgentAction,
@@ -15,6 +18,9 @@ import {
   type HostRuntime,
   type HostApproval,
   type DesktopApproval,
+  type HostDecision,
+  type HostPermission,
+  type HostResult,
 } from '~/utils/agent'
 import { titleDue, parseTitle, titleMessages } from '~/utils/titles'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
@@ -28,7 +34,12 @@ import {
   responseReserve,
   continuationContext,
 } from '~/utils/chat'
-import { DEFAULT_PREFERENCES, readPreferences, type Preferences } from '~/utils/preferences'
+import {
+  DEFAULT_PREFERENCES,
+  readPreferences,
+  preferencePrompt,
+  type Preferences,
+} from '~/utils/preferences'
 import { modelLibrary, type DeviceProfile } from '~/utils/models'
 import {
   MEMORY_DOCUMENT_LIMIT,
@@ -72,10 +83,22 @@ export function useDefrag() {
   const files = useFileWorkspace(notify)
   const librarySearch = ref(false)
   const webSearch = ref(false)
-  const agentEnabled = ref(false)
+  const agentEnabled = computed(() => true)
   const agentOptions = ref({ ...DEFAULT_AGENT_OPTIONS })
   const hostRuntimes = ref<HostRuntime[]>([])
   const hostApproval = ref<HostApproval | null>(null)
+  const hostPermissions = ref<Record<string, HostPermission>>({})
+  async function refreshHostPermissions() {
+    if (isTauri()) hostPermissions.value = await invoke('host_permissions')
+  }
+  async function setHostPermission(runtime: string, permission: HostPermission) {
+    try {
+      await invoke('set_host_permission', { runtime, permission })
+      await refreshHostPermissions()
+    } catch (e) {
+      fail(e)
+    }
+  }
   const desktopApproval = ref<DesktopApproval | null>(null)
   const creatingDesktopFile = ref(false)
   let desktopDecision: ((result: { output: string; ok: boolean; halt?: boolean }) => void) | null =
@@ -133,6 +156,7 @@ export function useDefrag() {
     runtimeRefresh = (async () => {
       try {
         hostRuntimes.value = (await invoke<HostRuntime[]>('host_runtimes', { refresh: true })) || []
+        await refreshHostPermissions()
       } catch (e) {
         fail(e)
       } finally {
@@ -142,13 +166,19 @@ export function useDefrag() {
     })()
     return runtimeRefresh
   }
-  async function decideHostRun(approved: boolean) {
+  async function decideHostRun(decision: HostDecision) {
     const preview = hostApproval.value
     if (!preview || approvingHost.value) return
     approvingHost.value = true
     try {
-      if (approved) await invoke('approve_host_run', { id: preview.id })
-      else await invoke('cancel_host_run', { id: preview.id })
+      const approved = ['once', 'runtime-session', 'all-session'].includes(decision)
+      if (approved) await invoke('approve_host_run', { id: preview.id, scope: decision })
+      else {
+        if (decision === 'deny-session')
+          await invoke('set_host_permission', { runtime: preview.runtime, permission: 'deny' })
+        await invoke('cancel_host_run', { id: preview.id })
+      }
+      await refreshHostPermissions()
       hostDecision?.(approved)
     } catch (e) {
       fail(e)
@@ -170,18 +200,20 @@ export function useDefrag() {
         await invoke('cancel_host_run', { id: preview.id })
         return { output: 'Stopped before approval.', ok: false, halt: true }
       }
-      const approved = await new Promise<boolean>((resolve) => {
-        hostDecision = resolve
-        hostApproval.value = preview
-      })
+      const approved =
+        preview.approved ||
+        (await new Promise<boolean>((resolve) => {
+          hostDecision = resolve
+          hostApproval.value = preview
+        }))
       if (!approved || stopRequested)
         return {
           output: 'Host code was not executed: approval was cancelled.',
           ok: false,
           halt: true,
         }
-      const output = await invoke<{ ok: boolean }>('execute_host_run', { id: preview.id })
-      return { output: JSON.stringify(output), ok: output.ok }
+      const output = await invoke<HostResult>('execute_host_run', { id: preview.id })
+      return { output: JSON.stringify(hostResultEvidence(output)), ok: output.ok }
     } finally {
       activeHostRun = ''
     }
@@ -243,7 +275,13 @@ export function useDefrag() {
   const downloadStatus = ref('')
   const downloadPercent = ref(0)
   const speed = ref('')
-  const thinkingLabel = ref('Thinking locally…')
+  const thinkingLabel = ref(nextThinkingLabel())
+  let thinkingTimer: ReturnType<typeof setInterval> | undefined
+  let ambientThinking = true
+  function showProgress(label?: string) {
+    ambientThinking = !label || label === 'Thinking locally…' || label === 'Preparing local model…'
+    thinkingLabel.value = ambientThinking ? nextThinkingLabel() : label!
+  }
   const preferences = ref<Preferences>({ ...DEFAULT_PREFERENCES })
   const onboarded = ref(true)
   const notifications = ref<
@@ -489,14 +527,26 @@ export function useDefrag() {
     const assistant = () => conversation.messages.find((m) => m.id === assistantId)!
     busy.value = true
     stopRequested = false
-    thinkingLabel.value = 'Preparing local model…'
+    showProgress()
+    if (thinkingTimer) clearInterval(thinkingTimer)
+    thinkingTimer = setInterval(() => {
+      if (
+        busy.value &&
+        ambientThinking &&
+        !assistant().content &&
+        !hostApproval.value &&
+        !files.review.value &&
+        !desktopApproval.value
+      )
+        thinkingLabel.value = nextThinkingLabel()
+    }, 7000)
     speed.value = ''
     const id = crypto.randomUUID()
     chatRequest = id
     const channel = new Channel<Frame>()
     channel.onmessage = (frame) => {
       if (chatRequest !== id) return
-      if (frame.status) thinkingLabel.value = frame.status
+      if (frame.status) showProgress(frame.status)
       assistant().content += frame.message?.content || ''
       if (frame.done) {
         if (frame.eval_count && frame.eval_duration)
@@ -505,8 +555,8 @@ export function useDefrag() {
     }
     try {
       const sources: Source[] = []
-      if (librarySearch.value && !agentEnabled.value) {
-        thinkingLabel.value = 'Searching your local Library…'
+      if (librarySearch.value) {
+        showProgress('Searching your local Library…')
         const status = await invoke<{ ready: boolean; documents: { status: string }[] }>(
           'rag_status',
         )
@@ -543,8 +593,8 @@ export function useDefrag() {
         assistant().state = 'stopped'
         return
       }
-      if (webSearch.value && !agentEnabled.value) {
-        thinkingLabel.value = 'Searching the web…'
+      if (webSearch.value && activeModel.value?.images) {
+        showProgress('Searching the web…')
         sources.push(
           ...(await invoke<Source[]>('web_search', { query: text.slice(0, 3000) })).slice(0, 3),
         )
@@ -561,6 +611,11 @@ export function useDefrag() {
             ? await invoke<string>('desktop_directory')
             : undefined,
           question: text,
+          knownContext:
+            preferencePrompt(preferences.value) +
+            (memoryEnabled.value
+              ? '\nUser-saved notes:\n' + memoryDocument.value.slice(0, 1200)
+              : ''),
           recent: conversation.messages
             .slice(-6, -1)
             .map((m) => `${m.role}: ${m.content.slice(0, 350)}`)
@@ -574,7 +629,7 @@ export function useDefrag() {
           sources,
           cancelled: () => stopRequested,
           status: (value) => {
-            thinkingLabel.value = value
+            showProgress(value.startsWith('Using ') ? value : undefined)
           },
           plan: async (messages) => {
             chatRequest = `${id}-agent-${++actionCount}`
@@ -643,6 +698,11 @@ export function useDefrag() {
           assistant().state = 'stopped'
           return
         }
+        if (executed.clarification) {
+          assistant().content = executed.clarification
+          assistant().state = 'complete'
+          return
+        }
         const failure = agentFailure(text, assistant().steps!)
         if (failure) {
           assistant().content = failure
@@ -650,7 +710,9 @@ export function useDefrag() {
           return
         }
         const fileCompletion =
-          desktopWriteCompletion(assistant().steps!) || fileWriteCompletion(assistant().steps!)
+          desktopWriteCompletion(assistant().steps!) ||
+          fileWriteCompletion(assistant().steps!) ||
+          (!sources.length ? runtimeCompletion(assistant().steps!) : null)
         if (fileCompletion) {
           assistant().content = fileCompletion
           assistant().state = 'complete'
@@ -658,19 +720,14 @@ export function useDefrag() {
         }
         // Reserve a bounded evidence section and include only references actually given to the model.
         const bytes = Math.min(1600, Math.floor(contextSize * 0.2)) * 3
-        const selected: Source[] = []
-        let used = 0
-        for (const source of sources) {
-          const cost = new TextEncoder().encode(sourceContext([source])).length
-          if (used + cost > bytes * 0.55) continue
-          used += cost
-          selected.push(source)
-        }
+        const hasEvidence = assistant().steps!.length > 0
+        const selected = fitSources(sources, Math.floor((bytes * (hasEvidence ? 0.65 : 1)) / 3))
         sources.splice(0, sources.length, ...selected)
+        const used = new TextEncoder().encode(sourceContext(sources)).length
         const evidenceBudget = bytes - used - 180
         let evidence = ''
         let cost = 0
-        for (const char of executed.evidence) {
+        for (const char of hasEvidence ? executed.evidence : '') {
           const n = new TextEncoder().encode(char).length
           if (cost + n > evidenceBudget) break
           evidence += char
@@ -678,11 +735,18 @@ export function useDefrag() {
         }
         retrievalContext =
           evidence +
-          (evidence.length < executed.evidence.length
+          (hasEvidence && evidence.length < executed.evidence.length
             ? '\n[Tool evidence excerpt ends here; full execution details are shown in the activity panel.]'
             : '') +
           sourceContext(sources)
-      } else retrievalContext = sourceContext(sources)
+      } else {
+        sources.splice(
+          0,
+          sources.length,
+          ...fitSources(sources, Math.min(1800, Math.floor(contextSize * 0.25))),
+        )
+        retrievalContext = sourceContext(sources)
+      }
       assistant().sources = sources
       context = contextMessages(
         conversation.messages,
@@ -693,7 +757,7 @@ export function useDefrag() {
         options(),
       )
       if (plan) {
-        thinkingLabel.value = 'Compacting earlier messages…'
+        showProgress('Compacting earlier messages…')
         let summary = fallbackSummary(plan.transcript)
         if (!activeModel.value?.images) {
           try {
@@ -770,14 +834,14 @@ export function useDefrag() {
       assistant().content = result.content
       assistant().truncated = result.truncated
       if (result.truncated && !result.stopped && !stopRequested && !activeModel.value?.images) {
-        thinkingLabel.value = 'Continuing the response…'
+        showProgress('Continuing the response…')
         const prefix = result.content
         chatRequest = `${id}-continue`
         const continuationId = chatRequest
         const continuationChannel = new Channel<Frame>()
         continuationChannel.onmessage = (frame) => {
           if (chatRequest !== continuationId) return
-          if (frame.status) thinkingLabel.value = frame.status
+          if (frame.status) showProgress(frame.status)
           assistant().content += frame.message?.content || ''
         }
         result = await invoke<typeof result>('chat', {
@@ -804,7 +868,7 @@ export function useDefrag() {
         titleModel &&
         titleDue(conversation)
       ) {
-        thinkingLabel.value = 'Updating conversation title…'
+        showProgress('Updating conversation title…')
         chatRequest = `${id}-title`
         try {
           const named = await invoke<{ content: string; stopped: boolean }>('chat', {
@@ -837,7 +901,7 @@ export function useDefrag() {
         source.length >= 20
       ) {
         memorySaving.value = true
-        thinkingLabel.value = 'Saving useful memories…'
+        showProgress('Saving useful memories…')
         chatRequest = `${id}-memory`
         try {
           const extracted = await invoke<{ content: string; stopped: boolean }>('chat', {
@@ -886,6 +950,7 @@ export function useDefrag() {
       saveBranch(conversation)
       void usage.sync([conversation])
       busy.value = false
+      if (thinkingTimer) clearInterval(thinkingTimer)
       memorySaving.value = false
     }
   }
@@ -954,7 +1019,7 @@ export function useDefrag() {
       stopRequested = false
       chatRequest = id
       message.state = 'streaming'
-      thinkingLabel.value = 'Continuing the response…'
+      showProgress('Continuing the response…')
       const channel = new Channel<Frame>()
       channel.onmessage = (frame) => {
         if (chatRequest === id) message.content += frame.message?.content || ''
@@ -979,6 +1044,7 @@ export function useDefrag() {
     } finally {
       chatRequest = ''
       busy.value = false
+      if (thinkingTimer) clearInterval(thinkingTimer)
       saveBranch(c)
       void usage.sync([c])
     }
@@ -1178,9 +1244,6 @@ export function useDefrag() {
       localStorage.setItem('defrag.autoTitles', String(value))
     } catch {}
   })
-  watch(model, () => {
-    if (activeModel.value?.images) agentEnabled.value = false
-  })
   watch(
     conversationOptions,
     (value) => {
@@ -1194,6 +1257,7 @@ export function useDefrag() {
   )
   onUnmounted(() => {
     if (timer) clearInterval(timer)
+    if (thinkingTimer) clearInterval(thinkingTimer)
   })
 
   return {
@@ -1206,6 +1270,8 @@ export function useDefrag() {
     agentOptions,
     hostRuntimes,
     hostApproval,
+    hostPermissions,
+    setHostPermission,
     desktopApproval,
     creatingDesktopFile,
     decideDesktopFile,

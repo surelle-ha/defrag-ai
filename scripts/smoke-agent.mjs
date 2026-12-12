@@ -64,6 +64,10 @@ async function send(text) {
   return page.locator('.assistant .markdown').last().innerText()
 }
 async function toggle(name, on) {
+  if (name === 'Agent mode') {
+    await expect(page.getByRole('switch', { name, exact: true })).toHaveCount(0)
+    return // Agent is always enabled.
+  }
   const button = page.getByRole('switch', { name, exact: true })
   if ((await button.getAttribute('aria-checked')) !== String(on)) await button.click()
 }
@@ -173,7 +177,7 @@ try {
     expect((await latest()).title).toBe(c.title)
     await expect(page.locator('.history-row.selected')).toContainText(c.title)
   })
-  await check('Time awareness works with Agent and Web off', async () => {
+  await check('Time awareness works without Web or unnecessary tool calls', async () => {
     await newChat()
     const clock = await call('agent_clock')
     const reply = await send(
@@ -248,7 +252,7 @@ try {
     expect((await latest()).messages.at(-1).state).toBe('stopped')
     await page.setViewportSize({ width: 760, height: 560 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await expect(page.getByRole('switch', { name: 'Agent mode', exact: true })).toBeInViewport()
+    await expect(page.getByRole('switch', { name: 'Agent mode', exact: true })).toHaveCount(0)
     await expect(input()).toBeInViewport()
   })
   expect(errors).toEqual([])

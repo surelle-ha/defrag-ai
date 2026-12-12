@@ -36,7 +36,6 @@ pub struct PreparedRun {
     commands: Vec<Vec<String>>,
     #[serde(skip)]
     created: Option<Instant>,
-    #[serde(skip)]
     approved: bool,
 }
 #[derive(Default)]
@@ -45,6 +44,8 @@ pub struct HostRuntimes {
     pending: Mutex<HashMap<String, PreparedRun>>,
     active: Mutex<HashMap<String, Arc<AtomicBool>>>,
     busy: AtomicBool,
+    // Deliberately memory-only: no grant survives quitting the app.
+    permissions: Mutex<HashMap<String, String>>,
 }
 impl HostRuntimes {
     pub fn shutdown(&self) {
@@ -52,6 +53,7 @@ impl HostRuntimes {
             cancel.store(true, Ordering::SeqCst);
         }
         self.pending.lock().unwrap().clear();
+        self.permissions.lock().unwrap().clear();
     }
     fn inventory(&self, refresh: bool) -> Vec<RuntimeInfo> {
         let mut cached = self.inventory.lock().unwrap();
@@ -66,7 +68,10 @@ impl HostRuntimes {
         *cached = Some((Instant::now(), value.clone()));
         value
     }
-    fn approve(&self, id: &str) -> Result<(), String> {
+    fn approve(&self, id: &str, scope: &str) -> Result<(), String> {
+        if !["once", "runtime-session", "all-session"].contains(&scope) {
+            return Err("Choose a valid run permission.".into());
+        }
         let mut pending = self.pending.lock().unwrap();
         let run = pending
             .get_mut(id)
@@ -76,12 +81,25 @@ impl HostRuntimes {
             return Err("Approval expired. Ask again to review fresh code.".into());
         }
         run.approved = true;
+        if scope != "once" {
+            let mut permissions = self.permissions.lock().unwrap();
+            for runtime in ["python", "rust", "node"] {
+                if scope == "all-session" || runtime == run.runtime {
+                    permissions.insert(runtime.into(), "allow".into());
+                }
+            }
+        }
         Ok(())
     }
     fn take_approved(&self, id: &str) -> Result<PreparedRun, String> {
         let mut pending = self.pending.lock().unwrap();
         let run = pending.get(id).ok_or("Run was cancelled or has expired.")?;
-        if !run.approved {
+        let permissions = self.permissions.lock().unwrap();
+        let policy = permissions
+            .get(&run.runtime)
+            .map(String::as_str)
+            .unwrap_or("ask");
+        if policy == "deny" || (!run.approved && policy != "allow") {
             return Err("Review and approve the exact code before execution.".into());
         }
         if run.created.unwrap().elapsed() > Duration::from_secs(300) {
@@ -274,15 +292,47 @@ pub async fn prepare_host_run(
         if pending.len() >= 8 {
             return Err("Too many pending runs. Cancel an existing preview first.".into());
         }
+        if state.permissions.lock().unwrap().get(&run.runtime).is_some_and(|p| p == "deny") {
+            return Err("This runtime is blocked for this session. Change its permission in Settings → Tools & agent.".into());
+        }
         pending.insert(id, run.clone());
-        Ok(run)
+        let mut preview = run;
+        preview.approved = state.permissions.lock().unwrap().get(&preview.runtime).is_some_and(|p| p == "allow");
+        Ok(preview)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn approve_host_run(state: State<HostRuntimes>, id: String) -> Result<(), String> {
-    state.approve(&id)
+pub fn approve_host_run(
+    state: State<HostRuntimes>,
+    id: String,
+    scope: Option<String>,
+) -> Result<(), String> {
+    state.approve(&id, scope.as_deref().unwrap_or("once"))
+}
+#[tauri::command]
+pub fn host_permissions(state: State<HostRuntimes>) -> HashMap<String, String> {
+    state.permissions.lock().unwrap().clone()
+}
+#[tauri::command]
+pub fn set_host_permission(
+    state: State<HostRuntimes>,
+    runtime: String,
+    permission: String,
+) -> Result<(), String> {
+    if !["python", "rust", "node"].contains(&runtime.as_str())
+        || !["ask", "allow", "deny"].contains(&permission.as_str())
+    {
+        return Err("Choose a supported runtime and session permission.".into());
+    }
+    let mut permissions = state.permissions.lock().unwrap();
+    if permission == "ask" {
+        permissions.remove(&runtime);
+    } else {
+        permissions.insert(runtime, permission);
+    }
+    Ok(())
 }
 #[tauri::command]
 pub fn cancel_host_run(state: State<HostRuntimes>, id: String) {
@@ -738,9 +788,67 @@ mod tests {
         };
         state.pending.lock().unwrap().insert(run.id.clone(), run);
         assert!(state.take_approved("test").is_err());
-        state.approve("test").unwrap();
+        state.approve("test", "once").unwrap();
         assert!(state.take_approved("test").is_ok());
         assert!(state.take_approved("test").is_err());
+    }
+    #[test]
+    fn session_grants_are_scoped_revocable_and_never_persist() {
+        let state = HostRuntimes::default();
+        let make_run = |id: &str, runtime: &str| PreparedRun {
+            id: id.into(),
+            runtime: runtime.into(),
+            code: "print(1)".into(),
+            executable: "python.exe".into(),
+            version: "test".into(),
+            directory: std::env::temp_dir(),
+            commands: vec![],
+            created: Some(Instant::now()),
+            approved: false,
+        };
+        state
+            .pending
+            .lock()
+            .unwrap()
+            .insert("first".into(), make_run("first", "python"));
+        assert!(state.approve("first", "forever").is_err());
+        state.approve("first", "runtime-session").unwrap();
+        state.take_approved("first").unwrap();
+        state
+            .pending
+            .lock()
+            .unwrap()
+            .insert("next".into(), make_run("next", "python"));
+        assert!(state.take_approved("next").is_ok());
+        state
+            .pending
+            .lock()
+            .unwrap()
+            .insert("rust".into(), make_run("rust", "rust"));
+        assert!(state.take_approved("rust").is_err());
+        state
+            .pending
+            .lock()
+            .unwrap()
+            .insert("revoked".into(), make_run("revoked", "python"));
+        state.permissions.lock().unwrap().remove("python");
+        assert!(state.take_approved("revoked").is_err());
+        state.approve("rust", "all-session").unwrap();
+        assert_eq!(state.permissions.lock().unwrap().len(), 3);
+        state
+            .permissions
+            .lock()
+            .unwrap()
+            .insert("rust".into(), "deny".into());
+        assert!(state.take_approved("rust").is_err());
+        state.shutdown();
+        assert!(state.permissions.lock().unwrap().is_empty());
+        assert!(state.pending.lock().unwrap().is_empty());
+        assert!(HostRuntimes::default()
+            .permissions
+            .lock()
+            .unwrap()
+            .is_empty());
     }
     #[test]
     fn installed_runtimes_execute_and_fail_real_assertions() {

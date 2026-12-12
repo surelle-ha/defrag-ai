@@ -64,6 +64,10 @@ async function send(text) {
   return page.locator('.assistant .markdown').last().innerText()
 }
 async function toggle(name, on) {
+  if (name === 'Agent mode') {
+    await expect(page.getByRole('switch', { name, exact: true })).toHaveCount(0)
+    return // Agent is always enabled.
+  }
   const button = page.getByRole('switch', { name, exact: true })
   if ((await button.getAttribute('aria-checked')) !== String(on)) await button.click()
 }
@@ -90,7 +94,7 @@ async function absent(file) {
 async function submitAndReview(question) {
   await input().fill(question)
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
-  const dialog = page.getByRole('alertdialog', { name: 'Create Desktop text file?' })
+  const dialog = page.getByRole('dialog', { name: 'Create Desktop text file?' })
   await expect
     .poll(
       async () => {

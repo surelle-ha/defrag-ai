@@ -34,8 +34,11 @@ const pattern = computed(
 )
 </script>
 <template>
+  <div v-if="!working" class="conversation-thought generation-complete" role="status">
+    {{ doneLabel }} {{ (elapsed ?? frozen ?? 0).toFixed(1) }} seconds
+  </div>
   <LatticeLoader
-    v-if="variant === 'lattice'"
+    v-else-if="variant === 'lattice'"
     class="conversation-thought"
     :label="label"
     :done-label="doneLabel"

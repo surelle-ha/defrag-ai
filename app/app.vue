@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   Search,
-  Workflow,
   BookOpen,
   Globe,
   Pencil,
@@ -74,7 +73,7 @@ const {
   activeModel,
   memorySaving,
 } = d
-const { librarySearch, webSearch, agentEnabled } = d
+const { librarySearch, webSearch } = d
 const searchOpen = ref(false)
 const settingsPage = ref('models')
 const settingsFocus = ref('')
@@ -958,26 +957,11 @@ watch(currentId, async () => {
                 :disabled="busy"
                 @click="webSearch = !webSearch"
               >
-                <Globe :size="12" /> Web</button
-              ><button
-                type="button"
-                role="switch"
-                aria-label="Agent mode"
-                title="Use local tools and validate results"
-                :aria-checked="agentEnabled"
-                :class="{ enabled: agentEnabled }"
-                :disabled="busy || !native || !!activeModel?.images"
-                @click="agentEnabled = !agentEnabled"
-              >
-                <Workflow :size="12" /> Agent
+                <Globe :size="12" /> Web
               </button>
             </div>
           </template>
         </PromptBar>
-        <p v-if="agentEnabled" class="web-disclosure">
-          <Workflow :size="11" /> Agent uses local tools before answering. Web and Library follow
-          their switches.
-        </p>
         <p v-if="webSearch" class="web-disclosure">
           <Globe :size="11" /> Web search is on. Your next question’s text goes to the search
           provider; generation stays local.
@@ -1032,7 +1016,7 @@ watch(currentId, async () => {
       :working="d.files.working.value"
       @decision="d.files.decide"
     />
-    <ConfirmDialog
+    <PermissionDrawer
       v-if="d.desktopApproval.value"
       title="Create Desktop text file?"
       :description="
@@ -1040,15 +1024,30 @@ watch(currentId, async () => {
         d.desktopApproval.value.path +
         '. Existing files are never overwritten. The app will read the new file back to verify its contents.'
       "
-      confirm-label="Create file"
       :working="d.creatingDesktopFile.value"
       @cancel="d.decideDesktopFile(false)"
-      @confirm="d.decideDesktopFile(true)"
     >
       <pre class="desktop-file-preview">{{
         d.desktopApproval.value.content || '(Empty text file)'
       }}</pre>
-    </ConfirmDialog>
+      <template #actions
+        ><div class="confirm-actions">
+          <button
+            class="secondary-button"
+            :disabled="d.creatingDesktopFile.value"
+            @click="d.decideDesktopFile(false)"
+          >
+            Deny</button
+          ><button
+            class="primary-button"
+            :disabled="d.creatingDesktopFile.value"
+            @click="d.decideDesktopFile(true)"
+          >
+            Create file
+          </button>
+        </div></template
+      >
+    </PermissionDrawer>
     <GlobalSearch
       v-if="searchOpen"
       :state="d"
