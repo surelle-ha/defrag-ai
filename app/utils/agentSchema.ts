@@ -1,5 +1,10 @@
 // Constrain the action protocol, without choosing a tool or interpreting the question.
-export function agentActionSchema(enabledTools: string[]) {
+export function agentActionSchema(
+  enabledTools: string[],
+  runtimes: string[] = [],
+  failedIds: string[] = [],
+  pendingIds: string[] = [],
+) {
   const text = { type: 'string', maxLength: 16000 }
   const path = { type: 'string', minLength: 1, maxLength: 32000 }
   const patterns = {
@@ -9,6 +14,17 @@ export function agentActionSchema(enabledTools: string[]) {
   }
   const fields: Record<string, Record<string, unknown>> = {
     clarify: { message: { type: 'string', minLength: 1, maxLength: 1000 } },
+    blocked: { message: { type: 'string', minLength: 1, maxLength: 1000 } },
+    validate: {
+      runtime: { type: 'string', enum: runtimes },
+      code: text,
+      forSteps: {
+        type: 'array',
+        items: { type: 'string', enum: pendingIds },
+        minItems: 1,
+        maxItems: 12,
+      },
+    },
     javascript: { code: text },
     python: { code: text },
     rust: { code: text },
@@ -31,8 +47,23 @@ export function agentActionSchema(enabledTools: string[]) {
   return {
     anyOf: enabledTools.map((tool) => ({
       type: 'object',
-      properties: { tool: { const: tool }, ...fields[tool] },
-      required: ['tool', ...Object.keys(fields[tool] || {}).filter((key) => !optional.has(key))],
+      properties: {
+        tool: { const: tool },
+        ...(failedIds.length && !['finish', 'blocked', 'clarify'].includes(tool)
+          ? {
+              retryOf: { type: 'string', enum: failedIds },
+              change: { type: 'string', minLength: 1, maxLength: 400 },
+            }
+          : {}),
+        ...fields[tool],
+      },
+      required: [
+        'tool',
+        ...Object.keys(fields[tool] || {}).filter((key) => !optional.has(key)),
+        ...(failedIds.length && ['python', 'rust', 'node', 'javascript', 'validate'].includes(tool)
+          ? ['retryOf', 'change']
+          : []),
+      ],
       additionalProperties: false,
     })),
   }

@@ -20,7 +20,7 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
     switches.
   </p>
   <label class="field-label"
-    >Tool steps per question<select
+    >Work actions per question<select
       v-model.number="state.agentOptions.value.maxSteps"
       aria-label="Agent tool steps"
       :disabled="state.busy.value"
@@ -28,8 +28,15 @@ defineProps<{ state: ReturnType<typeof useDefrag> }>()
       <option :value="2">2 steps · faster</option>
       <option :value="4">4 steps · balanced</option>
       <option :value="6">6 steps · more exploration</option>
+      <option :value="8">8 steps · recovery and checks</option>
+      <option :value="12">12 steps · longer tasks</option>
     </select></label
   >
+  <p class="setting-caption">
+    The agent can correct failed work up to three times and checks code results before finishing.
+    One final validation action may extend the work budget. Stop and permission denials end the
+    loop.
+  </p>
   <div class="setting-row">
     <div>
       <strong>Local JavaScript runtime</strong>

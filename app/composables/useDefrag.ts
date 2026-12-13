@@ -188,9 +188,12 @@ export function useDefrag() {
     }
   }
   async function executeHost(action: AgentAction) {
+    if (hostPermissions.value[action.tool] === 'deny')
+      return { output: 'This runtime is blocked for this session.', ok: false, halt: true }
     const preview = await invoke<HostApproval>('prepare_host_run', {
       runtime: action.tool,
       code: action.code,
+      validation: action.validation || false,
     })
     activeHostRun = preview.id
     try {
@@ -211,7 +214,28 @@ export function useDefrag() {
           halt: true,
         }
       const output = await invoke<HostResult>('execute_host_run', { id: preview.id })
-      return { output: JSON.stringify(hostResultEvidence(output)), ok: output.ok }
+      const checked =
+        !action.validation || !!(output.validation?.passed && output.validation.failed === 0)
+      return {
+        output: JSON.stringify({
+          ...hostResultEvidence(output),
+          ok: output.ok && checked,
+          ...(action.validation && !output.validation
+            ? {
+                validation: {
+                  passed: 0,
+                  failed: 0,
+                  error: 'The check produced no assertion report.',
+                },
+              }
+            : {}),
+        }),
+        ok: output.ok && checked,
+        assertionsPassed: output.validation?.passed,
+        elapsedMs:
+          output.phases.reduce((total, phase) => total + (phase.result.elapsedMs || 0), 0) ||
+          undefined,
+      }
     } finally {
       activeHostRun = ''
     }
@@ -647,6 +671,8 @@ export function useDefrag() {
             return result.content
           },
           execute: async (action: AgentAction) => {
+            const validating = action.tool === 'validate'
+            if (validating) action = { ...action, tool: action.runtime!, validation: true }
             if (action.tool === 'file_search')
               return executeHost({
                 tool: 'python',
@@ -656,13 +682,20 @@ export function useDefrag() {
             if (action.tool === 'desktop_write') return executeDesktopFile(action)
             if (['python', 'rust', 'node'].includes(action.tool)) return executeHost(action)
             if (action.tool === 'javascript') {
-              const output = await invoke<{ ok: boolean; assertionsPassed: number }>(
+              let output = await invoke<{ ok: boolean; assertionsPassed: number; error?: string }>(
                 'agent_javascript',
                 { code: action.code },
               )
+              if (validating && !output.assertionsPassed)
+                output = {
+                  ...output,
+                  ok: false,
+                  error:
+                    'No assertions executed. Validation requires actual assert(condition) calls.',
+                }
               return {
                 output: JSON.stringify(output),
-                ok: output.ok,
+                ok: output.ok && (!validating || output.assertionsPassed > 0),
                 assertionsPassed: output.assertionsPassed,
               }
             }
@@ -712,7 +745,12 @@ export function useDefrag() {
         sources.splice(0, sources.length, ...selected)
         const used = new TextEncoder().encode(sourceContext(sources)).length
         const evidenceBudget = bytes - used - 180
-        const evidence = agentEvidence(assistant().steps!, executed.limited, evidenceBudget)
+        const evidence = agentEvidence(
+          assistant().steps!,
+          executed.limited,
+          evidenceBudget,
+          executed.completion,
+        )
         retrievalContext = evidence + sourceContext(sources)
       } else {
         sources.splice(

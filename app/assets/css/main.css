@@ -812,6 +812,15 @@ h1 em {
 .message-body {
   min-width: 0;
   flex: 0 1 auto;
+  max-width: 100%;
+}
+.message.assistant > .message-body {
+  flex: 1 1 0;
+  max-width: calc(100% - 43px);
+}
+.message {
+  max-width: 100%;
+  min-width: 0;
 }
 .message-author {
   color: #c4c4c4;
@@ -3704,11 +3713,15 @@ progress {
   margin-bottom: 10px;
 }
 .app-annotations {
+  min-width: 0;
+  max-width: 100%;
   margin: 16px 0;
   display: grid;
   gap: 10px;
 }
 .app-annotation {
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   padding: 9px 14px;
   border-left: 2px solid #777184;
@@ -3780,6 +3793,21 @@ progress {
 }
 .execution-record .markdown pre {
   margin: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.execution-record,
+.execution-record .markdown,
+.execution-record pre code,
+.execution-record .markdown pre code.hljs {
+  min-width: 0;
+  max-width: 100%;
+}
+.execution-record pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 .execution-exit {
   margin-top: 8px;

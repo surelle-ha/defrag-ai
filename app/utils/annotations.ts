@@ -12,6 +12,7 @@ export type AppAnnotation = {
     status: 'done' | 'error' | 'stopped'
     exitCode?: number | null
     elapsedMs?: number
+    checkedBy?: string[]
   }
 }
 export function fencedOutput(text: string, language = 'text') {
@@ -21,8 +22,12 @@ export function fencedOutput(text: string, language = 'text') {
   return `${fence}${language}\n${text}${text.endsWith('\n') ? '' : '\n'}${fence}`
 }
 export function agentAnnotations(steps: AgentStep[]): AppAnnotation[] {
+  const superseded = new Set(
+    steps.flatMap((step) => [...(step.retryOf ? [step.retryOf] : []), ...(step.supersedes || [])]),
+  )
   return steps
     .flatMap((step): AppAnnotation[] => {
+      if (step.phase === 'validation' || superseded.has(step.id)) return []
       if (
         ['python', 'rust', 'node', 'javascript'].includes(step.tool) &&
         step.status !== 'running'
@@ -56,6 +61,14 @@ export function agentAnnotations(steps: AgentStep[]): AppAnnotation[] {
                   status: data.cancelled ? 'stopped' : step.status,
                   exitCode: data.exitCode,
                   elapsedMs: step.elapsedMs,
+                  checkedBy: steps
+                    .filter(
+                      (check) =>
+                        check.phase === 'validation' &&
+                        check.status === 'done' &&
+                        check.validationFor?.includes(step.id),
+                    )
+                    .map((check) => check.id),
                 },
               },
             ]
@@ -139,6 +152,9 @@ export function readAnnotations(value: unknown): AppAnnotation[] | undefined {
               status: entry.execution.status,
               exitCode: Number.isInteger(entry.execution.exitCode)
                 ? entry.execution.exitCode
+                : undefined,
+              checkedBy: Array.isArray(entry.execution.checkedBy)
+                ? entry.execution.checkedBy.filter((id) => typeof id === 'string').slice(0, 12)
                 : undefined,
               elapsedMs: Number.isFinite(entry.execution.elapsedMs)
                 ? entry.execution.elapsedMs

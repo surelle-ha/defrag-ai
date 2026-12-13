@@ -218,7 +218,8 @@ describe('general tool planning', () => {
     }
     f.execute.mockResolvedValue({ output: 'actual result', sources: [source] })
     const result = await runAgent(f)
-    expect(result.limited).toBe(true)
+    expect(f.execute).toHaveBeenCalledTimes(2)
+    expect(result.completion.status).not.toBe('complete')
     expect(f.sources).toHaveLength(1)
     expect(f.sources[0]?.id).toBe('L1')
   })
@@ -242,7 +243,7 @@ describe('general tool planning', () => {
       '{"tool":"python"}',
     ])
       expect(() => parseAgentAction(bad)).toThrow()
-    expect(readAgentOptions('{"maxSteps":999}').maxSteps).toBe(4)
+    expect(readAgentOptions('{"maxSteps":999}').maxSteps).toBe(8)
   })
   it('preserves bounded host output as data', () => {
     const result = hostResultEvidence({

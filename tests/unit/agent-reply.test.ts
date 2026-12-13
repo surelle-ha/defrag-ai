@@ -59,6 +59,7 @@ it('keeps the model-authored reply and attaches exact runtime output as an app r
       return {
         ok: true,
         runtime: 'python',
+        validation: { passed: 1, failed: 0 },
         executedAt: 'test',
         phases: [
           {
@@ -78,7 +79,16 @@ it('keeps the model-authored reply and attaches exact runtime output as an app r
       if (args.mode === 'agent')
         return {
           content:
-            ++plans === 1 ? '{"tool":"python","code":"print(sum([3,4]))"}' : '{"tool":"finish"}',
+            ++plans === 1
+              ? '{"tool":"python","code":"print(sum([3,4]))"}'
+              : plans === 2
+                ? JSON.stringify({
+                    tool: 'validate',
+                    runtime: 'python',
+                    code: 'assert sum([3,4]) == 7',
+                    forSteps: [state.current.value!.messages.at(-1)!.steps![0]!.id],
+                  })
+                : '{"tool":"finish"}',
           stopped: false,
           truncated: false,
         }
@@ -122,9 +132,11 @@ it('keeps the model-authored reply and attaches exact runtime output as an app r
         status: 'done',
         exitCode: 0,
         elapsedMs: expect.any(Number),
+        checkedBy: [message.steps![1]!.id],
       },
     },
   ])
   expect(message.state).toBe('complete')
+  expect(message.agentLimited).toBe(false)
   expect(message.content).not.toContain('Python returned')
 })

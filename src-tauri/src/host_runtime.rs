@@ -37,6 +37,9 @@ pub struct PreparedRun {
     #[serde(skip)]
     created: Option<Instant>,
     approved: bool,
+    #[serde(skip)]
+    context: HashMap<String, String>,
+    validation: bool,
 }
 #[derive(Default)]
 pub struct HostRuntimes {
@@ -225,7 +228,12 @@ pub async fn prepare_host_run(
     app: tauri::AppHandle,
     runtime: String,
     code: String,
+    validation: Option<bool>,
 ) -> Result<PreparedRun, String> {
+    let validation = validation.unwrap_or(false);
+    if validation && runtime != "python" {
+        return Err("Host validation currently uses Python assertions; embedded JavaScript checks are also available.".into());
+    }
     if !["python", "rust", "node"].contains(&runtime.as_str())
         || code.trim().is_empty()
         || code.len() > 16000
@@ -253,8 +261,9 @@ pub async fn prepare_host_run(
                 "-I".into(),
                 "-S".into(),
                 "-B".into(),
-                "script.py".into(),
-            ]],
+                if validation { "check.py".into() } else { "script.py".into() },
+                // The extra argument is only consumed by the app-owned check runner.
+            ].into_iter().chain(if validation { vec!["script.py".into()] } else { vec![] }).collect()],
             "node" => vec![vec![
                 executable.to_string_lossy().into_owned(),
                 "--max-old-space-size=128".into(),
@@ -286,6 +295,12 @@ pub async fn prepare_host_run(
             commands,
             created: Some(Instant::now()),
             approved: false,
+            validation,
+            context: [
+                ("DEFRAG_DESKTOP", app.path().desktop_dir()),
+                ("DEFRAG_DOCUMENTS", app.path().document_dir()),
+                ("DEFRAG_DOWNLOADS", app.path().download_dir()),
+            ].into_iter().filter_map(|(key, path)| path.ok().map(|value| (key.into(), value.to_string_lossy().into_owned()))).collect(),
         };
         let mut pending = state.pending.lock().unwrap();
         pending.retain(|_, r| r.created.unwrap().elapsed() < Duration::from_secs(300));
@@ -394,6 +409,13 @@ fn execute(run: &PreparedRun, cancel: &AtomicBool) -> Result<Value, String> {
         _ => "main.rs",
     };
     std::fs::write(run.directory.join(file), &run.code).map_err(|e| e.to_string())?;
+    if run.validation {
+        std::fs::write(
+            run.directory.join("check.py"),
+            include_str!("python_validation.py"),
+        )
+        .map_err(|e| e.to_string())?;
+    }
     let result = (|| {
         let mut phases = Vec::new();
         for (index, command) in run.commands.iter().enumerate() {
@@ -403,12 +425,13 @@ fn execute(run: &PreparedRun, cancel: &AtomicBool) -> Result<Value, String> {
                 );
             }
             let compilation = run.runtime == "rust" && index == 0;
-            let output = process(
+            let output = process_with_context(
                 Path::new(&command[0]),
                 &command[1..],
                 Some(&run.directory),
                 if compilation { 30 } else { 10 },
                 cancel,
+                &run.context,
             )?;
             let ok = output.ok;
             phases.push(json!({"phase":if compilation{"compile"}else{"run"},"result":output}));
@@ -416,13 +439,34 @@ fn execute(run: &PreparedRun, cancel: &AtomicBool) -> Result<Value, String> {
                 break;
             }
         }
+        let report_path = run.directory.join("validation.json");
+        let validation = if run.validation && report_path.metadata().is_ok_and(|m| m.len() <= 16000)
+        {
+            std::fs::read(report_path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        } else {
+            None
+        };
+        let checked = !run.validation
+            || validation.as_ref().is_some_and(|checks| {
+                checks["passed"].as_u64().unwrap_or(0) > 0
+                    && checks["failed"] == 0
+                    && checks["violations"] == 0
+                    && checks["error"].is_null()
+            });
         Ok(
-            json!({"ok":phases.len()==run.commands.len() && phases.iter().all(|p|p["result"]["ok"]==true),"runtime":run.runtime,"version":run.version,"phases":phases,"limits":{"runSeconds":10,"compileSeconds":30,"jobMemoryMb":1024,"outputBytesPerStream":16000},"security":"Reviewed host execution with your account permissions; not a sandbox","executedAt":chrono::Utc::now().to_rfc3339()}),
+            json!({"ok":checked && phases.len()==run.commands.len() && phases.iter().all(|p|p["result"]["ok"]==true),"validation":validation,"runtime":run.runtime,"version":run.version,"phases":phases,"limits":{"runSeconds":10,"compileSeconds":30,"jobMemoryMb":1024,"outputBytesPerStream":16000},"security":"Reviewed host execution with your account permissions; not a sandbox","executedAt":chrono::Utc::now().to_rfc3339()}),
         )
     })();
     // Only our known files; never recursively traverse untrusted program output/junctions.
     for file in [file, "program.exe", "program.pdb"] {
         let _ = std::fs::remove_file(run.directory.join(file));
+    }
+    if run.validation {
+        for file in ["check.py", "validation.json"] {
+            let _ = std::fs::remove_file(run.directory.join(file));
+        }
     }
     let _ = std::fs::remove_dir(&run.directory);
     result
@@ -519,6 +563,16 @@ fn process(
     seconds: u64,
     cancel: &AtomicBool,
 ) -> Result<ProcessResult, String> {
+    process_with_context(executable, args, cwd, seconds, cancel, &HashMap::new())
+}
+fn process_with_context(
+    executable: &Path,
+    args: &[String],
+    cwd: Option<&Path>,
+    seconds: u64,
+    cancel: &AtomicBool,
+    context: &HashMap<String, String>,
+) -> Result<ProcessResult, String> {
     let started = Instant::now();
     let mut cmd = Command::new(executable);
     cmd.args(args)
@@ -527,6 +581,7 @@ fn process(
         .stderr(Stdio::piped());
     // Avoid copying provider keys and other inherited secrets into child environments.
     cmd.env_clear();
+    cmd.envs(context);
     for key in [
         "SystemRoot",
         "ProgramFiles",
@@ -720,6 +775,57 @@ mod job {
 mod tests {
     use super::*;
     #[test]
+    fn python_validation_requires_executed_assertions_and_preserves_artifacts() {
+        let Some(python) = discover()
+            .into_iter()
+            .find(|r| r.id == "python" && r.available)
+        else {
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("defrag-checks-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let value = root.join("value.txt");
+        std::fs::write(&value, "0.5").unwrap();
+        let cases = [
+            ("import os\nfrom pathlib import Path\nassert Path(os.environ['DEFRAG_DESKTOP']).joinpath('value.txt').read_text() == '0.5'", true),
+            ("print('looks good')", false),
+            ("def never_called():\n    assert True", false),
+            ("try:\n    assert False\nexcept AssertionError:\n    pass", false),
+            ("import os\nfrom pathlib import Path\nPath(os.environ['DEFRAG_DESKTOP']).joinpath('value.txt').write_text('changed')\nassert True", false),
+        ];
+        for (index, (code, expected)) in cases.into_iter().enumerate() {
+            let executable = python.executable.clone().unwrap();
+            let run = PreparedRun {
+                id: format!("check-{index}"),
+                runtime: "python".into(),
+                code: code.into(),
+                executable: executable.clone(),
+                version: "test".into(),
+                directory: root.join(index.to_string()),
+                commands: vec![vec![
+                    executable.to_string_lossy().into_owned(),
+                    "-I".into(),
+                    "-S".into(),
+                    "-B".into(),
+                    "check.py".into(),
+                    "script.py".into(),
+                ]],
+                created: Some(Instant::now()),
+                approved: true,
+                validation: true,
+                context: HashMap::from([(
+                    "DEFRAG_DESKTOP".into(),
+                    root.to_string_lossy().into_owned(),
+                )]),
+            };
+            let result = execute(&run, &AtomicBool::new(false)).unwrap();
+            assert_eq!(result["ok"], expected, "{result}");
+            assert_eq!(std::fs::read_to_string(&value).unwrap(), "0.5");
+        }
+        std::fs::remove_file(value).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+    #[test]
     fn job_closes_descendants_and_bounds_output() {
         let Some(info) = discover()
             .into_iter()
@@ -785,6 +891,8 @@ mod tests {
             commands: vec![],
             created: Some(Instant::now()),
             approved: false,
+            context: HashMap::new(),
+            validation: false,
         };
         state.pending.lock().unwrap().insert(run.id.clone(), run);
         assert!(state.take_approved("test").is_err());
@@ -805,6 +913,8 @@ mod tests {
             commands: vec![],
             created: Some(Instant::now()),
             approved: false,
+            context: HashMap::new(),
+            validation: false,
         };
         state
             .pending

@@ -52,5 +52,11 @@ const source = computed(() =>
     <div v-if="annotation.execution.exitCode != null" class="execution-exit">
       Exit code {{ annotation.execution.exitCode }}
     </div>
+    <div v-if="annotation.execution.checkedBy?.length" class="execution-exit">
+      Independent check completed · details in Agent activity
+    </div>
+    <div v-else-if="annotation.execution.status === 'done'" class="execution-exit">
+      Result check incomplete
+    </div>
   </div>
 </template>

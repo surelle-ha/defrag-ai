@@ -29,7 +29,10 @@ const names: Record<string, string> = {
   library_search: 'Library search',
   planner: 'Tool selection',
 }
-const label = (step: AgentStep) => names[step.tool] || step.tool.replaceAll('_', ' ')
+const label = (step: AgentStep) =>
+  step.phase === 'validation'
+    ? `${step.tool === 'node' ? 'Node.js' : step.tool[0]!.toUpperCase() + step.tool.slice(1)} check`
+    : names[step.tool] || step.tool.replaceAll('_', ' ')
 const markStatus = (status: AgentStep['status']): StatusMarkStatus =>
   status === 'error' ? 'failed' : status === 'stopped' ? 'cancelled' : status
 function inspect(step: AgentStep) {
@@ -105,6 +108,10 @@ function closeInspector() {
           <X :size="13" aria-hidden="true" />
         </button>
       </div>
+      <template v-if="inspected.change">
+        <span class="agent-step-detail-label">Correction</span>
+        <p>{{ inspected.change }}</p>
+      </template>
       <template v-if="inspected.input">
         <span class="agent-step-detail-label">Input</span>
         <pre tabindex="0">{{ inspected.input }}</pre>

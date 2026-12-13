@@ -528,6 +528,16 @@ watch(currentId, async () => {
           >
             <Settings2 :size="17" />
           </button>
+          <button
+            class="icon-button pin-button"
+            :class="{ active: pinned }"
+            :aria-pressed="pinned"
+            title="Always on top"
+            aria-label="Toggle always on top"
+            @click="d.togglePin()"
+          >
+            <Pin :size="15" />
+          </button>
         </nav>
         <span class="titlebar-divider" /><span
           class="titlebar-conversation"
@@ -553,16 +563,7 @@ watch(currentId, async () => {
         >
           <ShieldCheck v-if="protection.active" :size="13" /><Shield v-else :size="13" /><span>{{
             protection.active ? 'Capture shield on' : native ? 'Shield inactive' : 'Browser preview'
-          }}</span></button
-        ><button
-          class="icon-button pin-button"
-          :class="{ active: pinned }"
-          :aria-pressed="pinned"
-          title="Always on top"
-          aria-label="Toggle always on top"
-          @click="d.togglePin()"
-        >
-          <Pin :size="15" />
+          }}</span>
         </button>
         <div class="window-controls">
           <button aria-label="Minimize" @click="windowAction('minimize')">
