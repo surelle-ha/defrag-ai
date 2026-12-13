@@ -240,10 +240,7 @@ try {
     ).toEqual([])
     expect(answer.steps.some((s) => s.tool === 'rust' && s.status === 'done')).toBe(true)
     metrics.rustAnswer = { text, steps: answer.steps }
-    await page
-      .locator('.agent-step')
-      .last()
-      .evaluate((el) => (el.open = true))
+    await page.locator('.agent-step-inspect').last().click()
     await page.screenshot({ path: path.join(out, 'rust-validated.png') })
   })
   await check(

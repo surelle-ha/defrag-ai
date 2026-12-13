@@ -4,7 +4,7 @@
 
 A quiet local desktop assistant built with **Nuxt 4, Vue, Tauri 2, Rust, pnpm, Tailwind CSS 4, and Lucide**. Downloads GGUF models directly from **Hugging Face** and runs them with bundled **llama.cpp** Windows CPU and Vulkan runtimes. No Ollama, Python, CUDA, HF account, or hosted inference service is required.
 
-The interface uses a neutral black/charcoal palette with white accents. Anime.js animates the welcome screen, new messages, and Settings. Vue Bits ThoughtLine shows local response preparation, SwipeToast handles notifications, and Stepper guides first-open customization. The system’s reduced-motion preference is respected.
+The interface uses a neutral black/charcoal palette with white accents. Anime.js animates the welcome screen, new messages, and Settings. Vue Bits ThoughtLine shows local response preparation, StatusMark displays agent steps, SwipeToast handles notifications, and Stepper guides first-open customization. The system’s reduced-motion preference is respected.
 
 ![Defrag AI desktop app](docs/preview.png)
 
@@ -22,7 +22,7 @@ Host-code and file permissions open in a right-hand drawer below the window cont
 
 Agent is always enabled, with no composer toggle. One general planner chooses whether to answer from context, ask its own clarification, inspect files, or run an available tool. There are no question-keyword routes, built-in project-type catalogs, or scripted success/failure replies. The model chooses search filenames, globs, exclusions, and scope; it can inspect directories or generate Python for more complex analysis. The reusable read-only search skips junctions, bounds execution/output, and reports actual coverage. Whole-device searches can be partial. Programs still require permission and installed runtimes; no packages are downloaded.
 
-The final reply is model-written. App-generated errors, exact stdout/results, and verified file receipts appear separately in labeled quote annotations. Tool output and file receipts are collapsed by default, with copyable literal output; detailed agent activity is also collapsed after completion. Annotations retain their origin in saved history and supply bounded, quoted context to later turns. Schema-constrained action selection exposes only enabled capabilities and preserves property order through native IPC. Tool and search quality still depend on the selected model.
+The final reply is model-written. App-generated errors, exact stdout/results, and verified file receipts appear separately in labeled quote annotations. Tool output and file receipts are collapsed by default, with copyable literal output; agent steps stay visible in a compact Vue Bits Status Mark stack, with code and results available in an inline inspector. Annotations retain their origin in saved history and supply bounded, quoted context to later turns. Schema-constrained action selection exposes only enabled capabilities and preserves property order through native IPC. Tool and search quality still depend on the selected model.
 
 Library retrieval runs whenever its switch is enabled, independently of tool selection. References retain document IDs and page metadata, and long passages are excerpted to fit context instead of dropping the entire reference. Closest mode returns the nearest passages without applying the threshold-mode cutoff. Inline citations and inspectable source cards use only the excerpts supplied to the response.
 

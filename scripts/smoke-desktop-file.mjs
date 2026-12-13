@@ -234,10 +234,8 @@ try {
       metrics.createdFile = receipt
       metrics.content = pendingText
       await writeFile(path.join(out, 'created-file.json'), JSON.stringify(receipt, null, 2))
-      await page
-        .locator('.agent-step')
-        .last()
-        .evaluate((el) => (el.open = false))
+      const inspector = page.locator('.agent-step-inspect').last()
+      if ((await inspector.getAttribute('aria-expanded')) === 'true') await inspector.click()
       await expect(
         page.locator('.app-annotation[data-kind="receipt"] summary').last(),
       ).toContainText('File operation')

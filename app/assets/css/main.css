@@ -3472,50 +3472,103 @@ progress {
 
 .agent-activity {
   margin: 0 0 14px;
-  border: 1px solid #303030;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #141414;
   font-size: 11px;
 }
 .agent-activity-title {
-  padding: 9px 11px;
-  color: #888;
+  padding: 0 4px 7px;
+  color: #77727f;
   display: flex;
+  gap: 12px;
   justify-content: space-between;
+  font-size: 10px;
 }
 .agent-activity-title small {
   color: #aaa;
   font-size: 9px;
 }
-.agent-step {
-  border-top: 1px solid #282828;
+.agent-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-.agent-step summary {
+.agent-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 30px;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 36px;
+  padding: 3px 4px;
+  position: relative;
+  color: #aaa4b3;
+}
+.agent-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: calc(50% + 11px);
+  bottom: -8px;
+  width: 1px;
+  background: #302c37;
+}
+.agent-step-mark {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-step-meta {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 11px;
-  cursor: pointer;
-  color: #aaa;
-  list-style: none;
+  font-size: 10px;
+  color: #77717f;
+  white-space: nowrap;
 }
-.agent-step summary::-webkit-details-marker {
-  display: none;
-}
-.agent-step summary > span {
-  flex: 1;
-}
-.agent-step summary > small {
+.agent-step-meta small {
   font-size: 9px;
-  color: #777;
+}
+.agent-step-inspect,
+.agent-step-detail-header button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #77717f;
+  cursor: pointer;
+}
+.agent-step-inspect:hover,
+.agent-step-inspect[aria-expanded='true'],
+.agent-step-detail-header button:hover {
+  background: #29252f;
+  color: #c8bfda;
+}
+.agent-step-inspect:focus-visible,
+.agent-step-detail-header button:focus-visible {
+  outline: 2px solid #9a88bb;
+  outline-offset: 2px;
 }
 .agent-step-detail {
-  padding: 0 11px 10px;
+  margin: 8px 0 0 30px;
+  padding: 10px 12px 12px;
+  border: 1px solid #302c37;
+  border-radius: 8px;
+  background: #111014;
   color: #888;
+  min-width: 0;
 }
-.agent-step-detail > span {
+.agent-step-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   font-size: 9px;
+}
+.agent-step-detail-label {
+  display: block;
+  margin: 8px 0 4px;
+  font-size: 10px;
 }
 .agent-step-detail pre {
   white-space: pre-wrap;
@@ -3530,19 +3583,6 @@ progress {
   border-radius: 5px;
   background: #0d0d0d;
   color: #aaa;
-}
-.agent-spinner {
-  animation: agent-spin 1s linear infinite;
-}
-@keyframes agent-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .agent-spinner {
-    animation: none;
-  }
 }
 @media (max-width: 800px) {
   .composer-area .prompt-bar__pick {
@@ -3707,10 +3747,6 @@ progress {
 .app-annotation .markdown pre {
   max-height: 280px;
   overflow: auto;
-}
-.agent-activity > .agent-activity-title {
-  cursor: pointer;
-  list-style: none;
 }
 .main {
   position: relative;
