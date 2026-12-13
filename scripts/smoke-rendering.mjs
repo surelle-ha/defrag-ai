@@ -52,7 +52,7 @@ async function send(text) {
     timeout: 180000,
   })
   await expect(page.locator('.error-message')).toHaveCount(0)
-  return page.locator('.assistant .markdown').last().innerText()
+  return page.locator('.assistant .markdown:not(.annotation-content)').last().innerText()
 }
 try {
   await check('LaTeX and language-aware colors render with local fonts', async () => {

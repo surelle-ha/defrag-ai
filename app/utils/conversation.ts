@@ -1,4 +1,5 @@
 import { estimatedTokens, type Conversation, type Message } from './chat'
+import { annotationContext } from './annotations'
 
 export type ConversationSummary = { text: string; throughId: string; updatedAt: number }
 export type ConversationOptions = {
@@ -39,7 +40,7 @@ export function compactionPlan(conversation: Conversation, pending: Message, con
     remaining.reduce(
       (n, m) =>
         n +
-        estimatedTokens(m.content) +
+        estimatedTokens(m.content + annotationContext(m.annotations)) +
         (m.attachments || []).reduce(
           (total, a) => total + (a.kind === 'image' ? 1024 : estimatedTokens(a.text || '')),
           0,
@@ -68,7 +69,7 @@ export function compactionPlan(conversation: Conversation, pending: Message, con
   const transcript = older
     .map(
       (m) =>
-        `${m.role}: ${excerpt(m.content + (m.attachments || []).map((a) => (a.text ? `\n${a.name}: ${a.text}` : `\n[Image: ${a.name}]`)).join(''), perMessage)}`,
+        `${m.role}: ${excerpt(m.content + annotationContext(m.annotations) + (m.attachments || []).map((a) => (a.text ? `\n${a.name}: ${a.text}` : `\n[Image: ${a.name}]`)).join(''), perMessage)}`,
     )
     .join('\n\n')
   return {

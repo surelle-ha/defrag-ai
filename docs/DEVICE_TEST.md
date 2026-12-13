@@ -1,3 +1,14 @@
+# Defrag AI 0.9.2 verification — 13 December 2026
+
+- Frontend: 73 tests passed. Rust: 31 tests passed. Release metadata: five tests passed.
+- Dedicated native Qwen3 4B profile: six checks passed, with no renderer errors.
+- Model-selected search criteria found both CMake and Elixir fixtures, then an arbitrary custom marker, without adding project definitions to app code.
+- Personal recall used profile context without executing a program. Actual Python SHA256 output appeared in a labeled quote annotation and its copy button worked.
+- Denied execution produced an app notice separate from the model reply; saved history retained annotation provenance after reload.
+- Schema order is tested through native IPC serialization. Generic search was also executed against a Unicode Python fixture with model-selected exclusions and a junction outside the search scope.
+- Evidence: `work/agent-generality-ordered-smoke/results.json` and screenshots. These fixtures use isolated storage and do not seed normal user conversations.
+- Smaller models can still select poor criteria or malformed plans. These checks verify the general interface and the tested model, not exhaustive discovery or every model's reliability.
+
 # Defrag AI 0.9.1 verification — 13 December 2026
 
 Pulled `origin/main` through `9b68d71` before making these updates.

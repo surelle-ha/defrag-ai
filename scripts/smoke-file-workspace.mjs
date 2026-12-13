@@ -61,7 +61,7 @@ async function send(text) {
     timeout: 180000,
   })
   await expect(page.locator('.error-message')).toHaveCount(0)
-  return page.locator('.assistant .markdown').last().innerText()
+  return page.locator('.assistant .markdown:not(.annotation-content)').last().innerText()
 }
 async function toggle(name, on) {
   if (name === 'Agent mode') {
@@ -109,7 +109,10 @@ async function waitDialog(name) {
         if (await dialog.isVisible()) return 'review'
         if (!(await page.getByRole('button', { name: 'Stop response', exact: true }).count()))
           throw new Error(
-            (await page.locator('.assistant .markdown').last().innerText()) +
+            (await page
+              .locator('.assistant .markdown:not(.annotation-content)')
+              .last()
+              .innerText()) +
               '\n' +
               (await page.locator('.agent-step-detail').allTextContents()).join('\n'),
           )
@@ -242,7 +245,9 @@ try {
       await page.screenshot({ path: path.join(out, 'file-edit-preview.png') })
       await edit.getByRole('button', { name: 'Save changes', exact: true }).click()
       const answer = await complete()
-      expect(answer.content).toContain('Updated the file')
+      expect(
+        answer.annotations.some((note) => note.origin === 'app' && note.kind === 'receipt'),
+      ).toBe(true)
       expect(await readFile(note, 'utf8')).toBe(original.replace('red', 'blue'))
       const receipt = JSON.parse(
         answer.steps.find((s) => s.tool === 'file_edit' && s.status === 'done').output,
@@ -250,7 +255,10 @@ try {
       expect(receipt.verified).toBe(true)
       expect(await readFile(receipt.backupPath, 'utf8')).toBe(original)
       metrics.editReceipt = receipt
-      await page.locator('.assistant .markdown').last().scrollIntoViewIfNeeded()
+      await page
+        .locator('.assistant .markdown:not(.annotation-content)')
+        .last()
+        .scrollIntoViewIfNeeded()
       await page.screenshot({ path: path.join(out, 'file-edited.png') })
     },
   )
@@ -259,7 +267,9 @@ try {
     const edit = await waitDialog('Review file edit')
     await edit.getByRole('button', { name: 'Cancel', exact: true }).click()
     const answer = await complete()
-    expect(answer.content.toLowerCase()).toContain('cancelled')
+    expect(answer.annotations.some((note) => note.origin === 'app' && note.kind === 'notice')).toBe(
+      true,
+    )
     expect(await readFile(note, 'utf8')).toBe(original.replace('red', 'blue'))
   })
   await check(

@@ -511,6 +511,7 @@ pub async fn chat(
     mut messages: Vec<Message>,
     on_event: Channel<Value>,
     mode: Option<String>,
+    response_schema: Option<Value>,
     conversation_id: Option<String>,
     user_message_id: Option<String>,
     assistant_message_id: Option<String>,
@@ -518,6 +519,12 @@ pub async fn chat(
     let memory = mode.as_deref() == Some("memory");
     let title = mode.as_deref() == Some("title");
     let agent = mode.as_deref() == Some("agent");
+    if response_schema
+        .as_ref()
+        .is_some_and(|schema| !agent || !schema.is_object() || schema.to_string().len() > 20000)
+    {
+        return Err("Invalid tool response schema.".into());
+    }
     let compact = match mode.as_deref() {
         None | Some("reply") => false,
         Some("compact") | Some("memory") | Some("title") | Some("agent") => true,
@@ -622,7 +629,12 @@ pub async fn chat(
                 "temperature": if agent {0.0} else if compact { 0.2 } else { 0.7 }, "chat_template_kwargs": { "enable_thinking": false },
                 "stream_options": {"include_usage": true}
                 });
-                if memory || title || agent { payload["response_format"] = json!({"type":"json_object"}); }
+                if memory || title || agent {
+                    payload["response_format"] = json!({"type":"json_object"});
+                    if let Some(schema) = &response_schema {
+                        payload["response_format"]["schema"] = schema.clone();
+                    }
+                }
                 payload
             }).send() => r.map_err(|e| e.to_string())?,
         };
@@ -842,6 +854,24 @@ pub async fn pull_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tool_schema_keeps_discriminator_before_arguments_through_ipc_and_payload() {
+        // llama.cpp's grammar follows property order. Sorting code before tool
+        // prevents a model starting with tool from selecting a code action.
+        let received: Value = serde_json::from_str(
+            r#"{"type":"object","properties":{"tool":{"const":"python"},"code":{"type":"string"}},"required":["tool","code"]}"#,
+        )
+        .unwrap();
+        let payload = json!({"response_format":{"type":"json_object","schema":received}});
+        let transmitted: Value = serde_json::from_str(&payload.to_string()).unwrap();
+        let properties = transmitted["response_format"]["schema"]["properties"]
+            .as_object()
+            .unwrap();
+        assert_eq!(
+            properties.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec!["tool", "code"]
+        );
+    }
     #[test]
     fn deleting_model_removes_only_its_assets_and_keeps_shared_files() {
         let root =

@@ -61,7 +61,7 @@ async function send(text) {
     timeout: 180000,
   })
   await expect(page.locator('.error-message')).toHaveCount(0)
-  return page.locator('.assistant .markdown').last().innerText()
+  return page.locator('.assistant .markdown:not(.annotation-content)').last().innerText()
 }
 async function toggle(name, on) {
   if (name === 'Agent mode') {
@@ -226,7 +226,10 @@ try {
     await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toHaveCount(0, {
       timeout: 180000,
     })
-    const text = await page.locator('.assistant .markdown').last().innerText()
+    const text = await page
+      .locator('.assistant .markdown:not(.annotation-content)')
+      .last()
+      .innerText()
     expect(text).toContain('703')
     const latestChat = await latest()
     const answer = latestChat.messages.at(-1)

@@ -61,7 +61,7 @@ async function send(text) {
     timeout: 180000,
   })
   await expect(page.locator('.error-message')).toHaveCount(0)
-  return page.locator('.assistant .markdown').last().innerText()
+  return page.locator('.assistant .markdown:not(.annotation-content)').last().innerText()
 }
 async function toggle(name, on) {
   if (name === 'Agent mode') {

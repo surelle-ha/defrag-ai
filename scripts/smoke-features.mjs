@@ -52,8 +52,8 @@ async function send(text) {
     timeout: 180000,
   })
   await expect(page.locator('.error-message')).toHaveCount(0)
-  await expect(page.locator('.assistant .markdown').last()).not.toBeEmpty()
-  return page.locator('.assistant .markdown').last().innerText()
+  await expect(page.locator('.assistant .markdown:not(.annotation-content)').last()).not.toBeEmpty()
+  return page.locator('.assistant .markdown:not(.annotation-content)').last().innerText()
 }
 const newChat = () => page.getByRole('button', { name: /^New conversation/ }).click()
 

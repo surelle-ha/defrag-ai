@@ -13,11 +13,12 @@ import type { AgentStep } from '~/utils/agent'
 defineProps<{ steps: AgentStep[]; limited?: boolean }>()
 const names: Record<string, string> = {
   clock: 'Current time',
-  javascript: 'JavaScript validation',
+  javascript: 'JavaScript execution',
   python: 'Python execution',
   rust: 'Rust compilation & execution',
   node: 'Node.js execution',
   desktop_write: 'Create Desktop text file',
+  file_search: 'Search files',
   file_list: 'List folder',
   file_read: 'Read file',
   file_write: 'Create file',
@@ -40,10 +41,14 @@ const icons: Record<string, unknown> = {
 }
 </script>
 <template>
-  <div class="agent-activity" aria-label="Agent activity">
-    <div class="agent-activity-title">
+  <details
+    class="agent-activity"
+    aria-label="Agent activity"
+    :open="steps.some((step) => step.status === 'running')"
+  >
+    <summary class="agent-activity-title">
       Agent activity <small v-if="limited">Step budget reached</small>
-    </div>
+    </summary>
     <details v-for="step in steps" :key="step.id" class="agent-step" :data-status="step.status">
       <summary>
         <component :is="icons[step.tool] || Terminal" :size="13" /><span>{{
@@ -71,5 +76,5 @@ const icons: Record<string, unknown> = {
         <pre v-if="step.output">{{ step.output }}</pre>
       </div>
     </details>
-  </div>
+  </details>
 </template>

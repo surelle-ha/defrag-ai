@@ -130,10 +130,9 @@ try {
     await page.getByRole('button', { name: 'Send message', exact: true }).click()
     await expect(page.locator('.conversation-thought[data-working]')).toBeVisible()
     await page.screenshot({ path: path.join(out, 'thinking.png') })
-    await expect(page.locator('.assistant .markdown').last()).toContainText(
-      'Defrag AI is running locally',
-      { timeout: 180000 },
-    )
+    await expect(
+      page.locator('.assistant .markdown:not(.annotation-content)').last(),
+    ).toContainText('Defrag AI is running locally', { timeout: 180000 })
     await expect(page.getByRole('button', { name: 'Stop response' })).toHaveCount(0, {
       timeout: 180000,
     })
@@ -145,10 +144,9 @@ try {
       .getByRole('textbox', { name: 'Message Defrag AI' })
       .fill('What exact sentence did you just say? Repeat it, without any explanation.')
     await page.getByRole('button', { name: 'Send message', exact: true }).click()
-    await expect(page.locator('.assistant .markdown').last()).toContainText(
-      'Defrag AI is running locally',
-      { timeout: 180000 },
-    )
+    await expect(
+      page.locator('.assistant .markdown:not(.annotation-content)').last(),
+    ).toContainText('Defrag AI is running locally', { timeout: 180000 })
     await expect(page.getByRole('button', { name: 'Stop response' })).toHaveCount(0, {
       timeout: 180000,
     })
@@ -220,8 +218,13 @@ try {
         timeout: 240000,
       })
       await expect(page.locator('.error-message')).toHaveCount(0)
-      await expect(page.locator('.assistant .markdown').last()).not.toBeEmpty()
-      const answer = await page.locator('.assistant .markdown').last().innerText()
+      await expect(
+        page.locator('.assistant .markdown:not(.annotation-content)').last(),
+      ).not.toBeEmpty()
+      const answer = await page
+        .locator('.assistant .markdown:not(.annotation-content)')
+        .last()
+        .innerText()
       responses.push({ model: installed.name, answer, elapsedMs: Date.now() - started })
       await writeFile(path.join(out, 'model-responses.json'), JSON.stringify(responses, null, 2))
     })

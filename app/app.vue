@@ -777,13 +777,30 @@ watch(currentId, async () => {
                   :streaming="message.state === 'streaming'"
                 />
                 <SourceCards v-if="message.sources?.length" :sources="message.sources" />
-                <div v-if="!message.content && message.state !== 'streaming'" class="message-empty">
-                  {{
-                    message.state === 'error'
-                      ? 'Couldn’t finish this response.'
-                      : 'Response stopped.'
-                  }}
-                </div>
+                <AppAnnotations
+                  v-if="message.annotations?.length"
+                  :annotations="message.annotations"
+                />
+                <AppAnnotations
+                  v-if="
+                    !message.content &&
+                    !message.annotations?.length &&
+                    message.state !== 'streaming'
+                  "
+                  :annotations="[
+                    {
+                      origin: 'app',
+                      kind: 'notice',
+                      tool: 'response',
+                      content:
+                        message.state === 'error'
+                          ? 'Response interrupted.'
+                          : message.state === 'stopped'
+                            ? 'Response stopped.'
+                            : 'No reply text was returned.',
+                    },
+                  ]"
+                />
               </template>
               <div
                 v-if="message.role === 'user' && editing !== message.id"

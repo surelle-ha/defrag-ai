@@ -3,13 +3,10 @@ import { useFileWorkspace } from './useFileWorkspace'
 import { sourceContext, fitSources, type Source } from '~/utils/sources'
 import { nextThinkingLabel } from '~/utils/thinking'
 import { chooseLoader } from '~/utils/generation'
+import { agentAnnotations } from '~/utils/annotations'
+import { fileSearchCode } from '~/utils/fileSearch'
 import {
   runAgent,
-  agentFailure,
-  desktopWriteRequested,
-  desktopWriteCompletion,
-  fileWriteCompletion,
-  runtimeCompletion,
   hostResultEvidence,
   readAgentOptions,
   DEFAULT_AGENT_OPTIONS,
@@ -34,12 +31,7 @@ import {
   responseReserve,
   continuationContext,
 } from '~/utils/chat'
-import {
-  DEFAULT_PREFERENCES,
-  readPreferences,
-  preferencePrompt,
-  type Preferences,
-} from '~/utils/preferences'
+import { DEFAULT_PREFERENCES, readPreferences, type Preferences } from '~/utils/preferences'
 import { modelLibrary, type DeviceProfile } from '~/utils/models'
 import {
   MEMORY_DOCUMENT_LIMIT,
@@ -129,11 +121,11 @@ export function useDefrag() {
       creatingDesktopFile.value = false
     }
   }
-  async function executeDesktopFile(action: AgentAction, question: string) {
+  async function executeDesktopFile(action: AgentAction) {
     const preview = await invoke<DesktopApproval>('prepare_desktop_file', {
       filename: action.filename,
       content: action.content,
-      unique: !/\.txt\b/i.test(question),
+      unique: false,
     })
     if (stopRequested) {
       await invoke('cancel_desktop_file', { id: preview.id })
@@ -607,15 +599,12 @@ export function useDefrag() {
         let actionCount = 0
         const sourceBudget = Math.min(1400, Math.floor(contextSize * 0.18))
         const executed = await runAgent({
-          desktopDirectory: desktopWriteRequested(text)
-            ? await invoke<string>('desktop_directory')
-            : undefined,
+          desktopDirectory: files.status.value.locations.Desktop,
           question: text,
-          knownContext:
-            preferencePrompt(preferences.value) +
-            (memoryEnabled.value
-              ? '\nUser-saved notes:\n' + memoryDocument.value.slice(0, 1200)
-              : ''),
+          knownContext: JSON.stringify({
+            profile: preferences.value,
+            savedNotes: memoryEnabled.value ? memoryDocument.value.slice(0, 1200) : undefined,
+          }),
           recent: conversation.messages
             .slice(-6, -1)
             .map((m) => `${m.role}: ${m.content.slice(0, 350)}`)
@@ -631,7 +620,7 @@ export function useDefrag() {
           status: (value) => {
             showProgress(value.startsWith('Using ') ? value : undefined)
           },
-          plan: async (messages) => {
+          plan: async (messages, responseSchema) => {
             chatRequest = `${id}-agent-${++actionCount}`
             const result = await invoke<{ content: string; stopped: boolean; truncated: boolean }>(
               'chat',
@@ -639,6 +628,7 @@ export function useDefrag() {
                 requestId: chatRequest,
                 model: model.value,
                 mode: 'agent',
+                responseSchema,
                 messages,
                 onEvent: new Channel<Frame>(),
               },
@@ -651,8 +641,13 @@ export function useDefrag() {
             return result.content
           },
           execute: async (action: AgentAction) => {
+            if (action.tool === 'file_search')
+              return executeHost({
+                tool: 'python',
+                code: fileSearchCode(action.patterns!, action.path || 'pc', action.exclude),
+              })
             if (action.tool.startsWith('file_')) return files.execute(action, () => stopRequested)
-            if (action.tool === 'desktop_write') return executeDesktopFile(action, text)
+            if (action.tool === 'desktop_write') return executeDesktopFile(action)
             if (['python', 'rust', 'node'].includes(action.tool)) return executeHost(action)
             if (action.tool === 'javascript') {
               const output = await invoke<{ ok: boolean; assertionsPassed: number }>(
@@ -694,27 +689,13 @@ export function useDefrag() {
           },
         })
         assistant().agentLimited = executed.limited
+        assistant().annotations = agentAnnotations(assistant().steps!)
         if (stopRequested) {
           assistant().state = 'stopped'
           return
         }
         if (executed.clarification) {
           assistant().content = executed.clarification
-          assistant().state = 'complete'
-          return
-        }
-        const failure = agentFailure(text, assistant().steps!)
-        if (failure) {
-          assistant().content = failure
-          assistant().state = 'complete'
-          return
-        }
-        const fileCompletion =
-          desktopWriteCompletion(assistant().steps!) ||
-          fileWriteCompletion(assistant().steps!) ||
-          (!sources.length ? runtimeCompletion(assistant().steps!) : null)
-        if (fileCompletion) {
-          assistant().content = fileCompletion
           assistant().state = 'complete'
           return
         }

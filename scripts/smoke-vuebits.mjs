@@ -98,7 +98,9 @@ try {
       })
       await expect(page.locator('.assistant .text-type__cursor').last()).toBeVisible()
       await waitReply()
-      await expect(page.locator('.assistant .markdown').last()).not.toBeEmpty()
+      await expect(
+        page.locator('.assistant .markdown:not(.annotation-content)').last(),
+      ).not.toBeEmpty()
       await expect(page.locator('.assistant .message-empty')).toHaveCount(0)
       await expect(page.locator('.assistant .text-type__cursor')).toHaveCount(0)
       const history = await page.evaluate(() =>
@@ -106,9 +108,11 @@ try {
       )
       const message = history[0].messages.at(-1)
       expect(message.loader).toBe('lattice')
-      expect((await page.locator('.assistant .markdown').last().innerText()).trim()).toBe(
-        message.content.trim(),
-      )
+      expect(
+        (
+          await page.locator('.assistant .markdown:not(.annotation-content)').last().innerText()
+        ).trim(),
+      ).toBe(message.content.trim())
       evidence.firstReply = message.content
       await page.screenshot({ path: path.join(out, 'chat.png') })
     },
@@ -160,7 +164,9 @@ try {
       await input().fill('What is the codeword in the attached document? Give only the codeword.')
       await page.getByRole('button', { name: 'Send message' }).click()
       await waitReply()
-      await expect(page.locator('.assistant .markdown').last()).toContainText('QUIET-ORBIT-42')
+      await expect(
+        page.locator('.assistant .markdown:not(.annotation-content)').last(),
+      ).toContainText('QUIET-ORBIT-42')
       await expect(page.locator('.attachment-chip')).toHaveCount(0)
       await page.getByRole('switch', { name: 'Library search', exact: true }).click()
       await expect(
@@ -180,8 +186,12 @@ try {
         'Write a detailed 500-word explanation of planetary orbits and include many numbered examples. Use plain prose.',
       )
       await page.getByRole('button', { name: 'Send message' }).click()
-      await expect(page.locator('.assistant .markdown')).toHaveCount(3, { timeout: 180000 })
-      await expect(page.locator('.assistant .markdown').last()).not.toBeEmpty({ timeout: 180000 })
+      await expect(page.locator('.assistant .markdown:not(.annotation-content)')).toHaveCount(3, {
+        timeout: 180000,
+      })
+      await expect(
+        page.locator('.assistant .markdown:not(.annotation-content)').last(),
+      ).not.toBeEmpty({ timeout: 180000 })
       await page.getByRole('button', { name: 'Stop response' }).click()
       await waitReply()
       const count = await call('usage_status')

@@ -261,9 +261,9 @@ try {
       )
       metrics.longReplyTokens = (await call('usage_status')).generatedTokens - before
       expect(metrics.longReplyTokens).toBeGreaterThan(1024)
-      await expect(page.locator('.assistant .markdown').last()).not.toContainText(
-        'Response reached the length limit',
-      )
+      await expect(
+        page.locator('.assistant .markdown:not(.annotation-content)').last(),
+      ).not.toContainText('Response reached the length limit')
     },
   )
   expect(errors).toEqual([])

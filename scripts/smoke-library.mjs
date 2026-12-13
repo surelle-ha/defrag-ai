@@ -32,7 +32,7 @@ async function send(text) {
     timeout: 180000,
   })
   await expect(page.locator('.error-message')).toHaveCount(0)
-  return page.locator('.assistant .markdown').last().innerText()
+  return page.locator('.assistant .markdown:not(.annotation-content)').last().innerText()
 }
 const fixtureName = `Defrag test Polaris ${Date.now()}.txt`
 let docId
@@ -145,7 +145,9 @@ try {
       await expect(page.locator('.user-text').first()).toContainText('Version two')
       await page.getByRole('button', { name: 'Previous version', exact: true }).click()
       await expect(page.locator('.user-text').first()).toContainText('Project Polaris')
-      await expect(page.locator('.assistant .markdown').first()).toContainText('SILVER-ORBIT-73')
+      await expect(
+        page.locator('.assistant .markdown:not(.annotation-content)').first(),
+      ).toContainText('SILVER-ORBIT-73')
       await page.getByRole('button', { name: 'Next version', exact: true }).click()
       await page.reload({ waitUntil: 'domcontentloaded' })
       await expect(page.locator('.version-viewer')).toContainText('2 / 2')

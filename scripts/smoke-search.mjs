@@ -240,7 +240,9 @@ try {
         { timeout: 180000 },
       )
       await expect(page.locator('.error-message')).toHaveCount(0)
-      await expect(page.locator('.assistant .markdown').last()).not.toBeEmpty()
+      await expect(
+        page.locator('.assistant .markdown:not(.annotation-content)').last(),
+      ).not.toBeEmpty()
       metrics.generatedTokens = (await call('usage_status')).generatedTokens
       expect(metrics.generatedTokens).toBeGreaterThan(0)
       await page.screenshot({ path: path.join(out, 'chat.png') })

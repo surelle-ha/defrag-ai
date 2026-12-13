@@ -1,0 +1,107 @@
+// @vitest-environment jsdom
+import { it, expect, vi, afterEach } from 'vitest'
+import { createApp, ref, computed, watch, onMounted, onUnmounted } from 'vue'
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: rpc,
+  isTauri: () => true,
+  Channel: class {
+    onmessage = () => {}
+  },
+}))
+import { useDefrag } from '../../app/composables/useDefrag'
+let app: ReturnType<typeof createApp>
+afterEach(() => {
+  app?.unmount()
+  vi.unstubAllGlobals()
+  rpc.mockReset()
+  document.body.innerHTML = ''
+})
+it('keeps the model-authored reply and attaches exact runtime output as an app record', async () => {
+  for (const [name, value] of Object.entries({ ref, computed, watch, onMounted, onUnmounted }))
+    vi.stubGlobal(name, value)
+  vi.stubGlobal('useUsage', () => ({ sync: vi.fn().mockResolvedValue(undefined) }))
+  vi.stubGlobal('useRag', () => ({ retrieval: ref({ mode: 'threshold', threshold: 0.5 }) }))
+  const storage = new Map<string, string>([
+    [
+      'defrag.preferences',
+      JSON.stringify({ version: 1, useCase: 'general', responseStyle: 'concise' }),
+    ],
+    ['defrag.model', 'qwen3:0.6b'],
+    ['defrag.autoTitles', 'false'],
+    ['defrag.memoryEnabled', 'false'],
+    ['defrag.remember', 'true'],
+  ])
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  })
+  let plans = 0
+  const modelReply = 'I completed the computation. Its exact output is attached.'
+  rpc.mockImplementation(async (cmd: string, args: any) => {
+    if (cmd === 'engine_status')
+      return {
+        ready: true,
+        models: [{ name: 'qwen3:0.6b', size: 1 }],
+        compatible: ['qwen3:0.6b'],
+        modelDir: 'fixture',
+        device: { supported: true },
+      }
+    if (cmd === 'host_runtimes') return [{ id: 'python', available: true, version: 'fixture' }]
+    if (cmd === 'host_permissions') return { python: 'allow' }
+    if (cmd === 'read_memory') return { markdown: '', path: 'fixture/memory.md' }
+    if (cmd === 'file_workspace_status')
+      return { roots: [], locations: {}, backupDirectory: 'fixture' }
+    if (cmd === 'prepare_host_run')
+      return { id: 'r', runtime: 'python', code: args.code, approved: true }
+    if (cmd === 'execute_host_run')
+      return {
+        ok: true,
+        runtime: 'python',
+        executedAt: 'test',
+        phases: [
+          {
+            phase: 'run',
+            result: {
+              stdout: '7\n',
+              stderr: '',
+              exitCode: 0,
+              timedOut: false,
+              cancelled: false,
+              outputLimited: false,
+            },
+          },
+        ],
+      }
+    if (cmd === 'chat') {
+      if (args.mode === 'agent')
+        return {
+          content:
+            ++plans === 1 ? '{"tool":"python","code":"print(sum([3,4]))"}' : '{"tool":"finish"}',
+          stopped: false,
+          truncated: false,
+        }
+      return { content: modelReply, stopped: false, truncated: false }
+    }
+  })
+  let state!: ReturnType<typeof useDefrag>
+  const root = document.createElement('div')
+  document.body.append(root)
+  app = createApp({
+    setup() {
+      state = useDefrag()
+      return () => null
+    },
+  })
+  app.mount(root)
+  await vi.waitFor(() => expect(state.online.value).toBe(true))
+  await state.send('Compute the sum of these values.')
+  const message = state.current.value!.messages.at(-1)!
+  expect(message.content).toBe(modelReply)
+  expect(message.annotations).toEqual([
+    { origin: 'app', kind: 'output', tool: 'python', content: '```text\n7\n```', excerpt: false },
+  ])
+  expect(message.state).toBe('complete')
+  expect(message.content).not.toContain('Python returned')
+})

@@ -61,7 +61,7 @@ async function send(text) {
     timeout: 180000,
   })
   await expect(page.locator('.error-message')).toHaveCount(0)
-  return page.locator('.assistant .markdown').last().innerText()
+  return page.locator('.assistant .markdown:not(.annotation-content)').last().innerText()
 }
 async function toggle(name, on) {
   if (name === 'Agent mode') {
@@ -101,7 +101,10 @@ async function submitAndReview(question) {
         if (await dialog.isVisible()) return 'review'
         if (!(await page.getByRole('button', { name: 'Stop response', exact: true }).count()))
           throw new Error(
-            (await page.locator('.assistant .markdown').last().innerText()) +
+            (await page
+              .locator('.assistant .markdown:not(.annotation-content)')
+              .last()
+              .innerText()) +
               '\n' +
               (await page.locator('.agent-step-detail').allTextContents()).join('\n'),
           )
@@ -224,8 +227,10 @@ try {
       )
       expect(await readFile(receipt.path, 'utf8')).toBe(pendingText)
       expect(path.dirname(receipt.path).toLowerCase()).toBe(desktop.toLowerCase())
-      expect(answer.content).toContain('Verified the saved contents')
-      expect(answer.content).toContain(receipt.path)
+      expect(answer.annotations).toEqual(
+        expect.arrayContaining([expect.objectContaining({ origin: 'app', kind: 'receipt' })]),
+      )
+      expect(answer.annotations.map((note) => note.content).join('\n')).toContain(receipt.path)
       metrics.createdFile = receipt
       metrics.content = pendingText
       await writeFile(path.join(out, 'created-file.json'), JSON.stringify(receipt, null, 2))
@@ -233,10 +238,13 @@ try {
         .locator('.agent-step')
         .last()
         .evaluate((el) => (el.open = false))
-      await expect(page.locator('.assistant .markdown').last()).toContainText(
-        'Verified the saved contents',
-      )
-      await page.locator('.assistant .markdown').last().scrollIntoViewIfNeeded()
+      await expect(
+        page.locator('.app-annotation[data-kind="receipt"] summary').last(),
+      ).toContainText('File operation')
+      await page
+        .locator('.assistant .markdown:not(.annotation-content)')
+        .last()
+        .scrollIntoViewIfNeeded()
       await page.screenshot({ path: path.join(out, 'desktop-created.png') })
     },
   )
@@ -255,8 +263,9 @@ try {
       )
       expect(await absent(path.join(desktop, filename))).toBe(true)
       const answer = (await latest()).messages.at(-1)
-      expect(answer.content).toContain('cancelled')
-      expect(answer.content).not.toContain('Created the text file')
+      expect(
+        answer.annotations.some((note) => note.origin === 'app' && note.kind === 'notice'),
+      ).toBe(true)
     },
   )
   await check('Library/models remain intact and no renderer errors occur', async () => {

@@ -1,0 +1,39 @@
+// Constrain the action protocol, without choosing a tool or interpreting the question.
+export function agentActionSchema(enabledTools: string[]) {
+  const text = { type: 'string', maxLength: 16000 }
+  const path = { type: 'string', minLength: 1, maxLength: 32000 }
+  const patterns = {
+    type: 'array',
+    items: { type: 'string', minLength: 1, maxLength: 256 },
+    maxItems: 24,
+  }
+  const fields: Record<string, Record<string, unknown>> = {
+    clarify: { message: { type: 'string', minLength: 1, maxLength: 1000 } },
+    javascript: { code: text },
+    python: { code: text },
+    rust: { code: text },
+    node: { code: text },
+    file_search: { path, patterns: { ...patterns, minItems: 1 }, exclude: patterns },
+    desktop_write: { filename: text, content: text },
+    file_list: { path },
+    file_read: { path, startLine: { type: 'integer', minimum: 1, maximum: 131072 } },
+    file_write: { path, content: text },
+    file_edit: {
+      readId: text,
+      mode: { type: 'string', enum: ['replace', 'append'] },
+      oldText: text,
+      newText: text,
+    },
+    weather: { city: { type: 'string', minLength: 1, maxLength: 80 } },
+    library_search: { query: { type: 'string', minLength: 1, maxLength: 3000 } },
+  }
+  const optional = new Set(['exclude', 'startLine', 'mode', 'oldText'])
+  return {
+    anyOf: enabledTools.map((tool) => ({
+      type: 'object',
+      properties: { tool: { const: tool }, ...fields[tool] },
+      required: ['tool', ...Object.keys(fields[tool] || {}).filter((key) => !optional.has(key))],
+      additionalProperties: false,
+    })),
+  }
+}
