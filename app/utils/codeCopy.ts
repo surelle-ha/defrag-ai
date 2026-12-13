@@ -1,9 +1,9 @@
-export async function copyCode(event: MouseEvent) {
+export async function copyCode(event: MouseEvent, content?: string) {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button.copy-code')
   if (!target) return
   try {
     await navigator.clipboard.writeText(
-      target.parentElement?.querySelector('code')?.textContent || '',
+      content ?? target.parentElement?.querySelector('code')?.textContent ?? '',
     )
     target.textContent = 'Copied'
     target.dataset.state = 'copied'

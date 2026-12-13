@@ -43,6 +43,30 @@ export function normalizeMath(source: string) {
     .join('')
 }
 
+export function renderLiteralCode(source: string, language: string): string {
+  const pre = document.createElement('pre')
+  const code = document.createElement('code')
+  const selected = aliases[language.toLowerCase()] || language.toLowerCase()
+  code.className = 'hljs'
+  if (/^[a-z0-9-]+$/.test(selected) && hljs.getLanguage(selected)) {
+    code.classList.add(`language-${selected}`)
+    code.innerHTML = DOMPurify.sanitize(
+      hljs.highlight(source, { language: selected, ignoreIllegals: true }).value,
+      {
+        ALLOWED_TAGS: ['span'],
+        ALLOWED_ATTR: ['class'],
+      },
+    )
+  } else code.textContent = source
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'copy-code'
+  button.textContent = 'Copy code'
+  button.setAttribute('aria-label', 'Copy code')
+  pre.append(code, button)
+  return pre.outerHTML
+}
+
 export function renderMarkdown(content: string): string {
   const math = new Map<string, string>()
   const prefix = crypto.randomUUID()

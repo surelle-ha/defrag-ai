@@ -230,7 +230,7 @@ try {
       .locator('.assistant .markdown:not(.annotation-content)')
       .last()
       .innerText()
-    expect(text).toContain('703')
+    await expect(page.locator('.execution-output').last()).toContainText('703')
     const latestChat = await latest()
     const answer = latestChat.messages.at(-1)
     expect(

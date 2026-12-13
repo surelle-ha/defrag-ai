@@ -4,9 +4,15 @@ import { sourceContext, fitSources, type Source } from '~/utils/sources'
 import { nextThinkingLabel } from '~/utils/thinking'
 import { chooseLoader } from '~/utils/generation'
 import { agentAnnotations } from '~/utils/annotations'
+import {
+  EXECUTION_SUMMARY_SCHEMA,
+  EXECUTION_SUMMARY_INSTRUCTIONS,
+  parseExecutionSummary,
+} from '~/utils/execution'
 import { fileSearchCode } from '~/utils/fileSearch'
 import {
   runAgent,
+  agentEvidence,
   hostResultEvidence,
   readAgentOptions,
   DEFAULT_AGENT_OPTIONS,
@@ -706,20 +712,8 @@ export function useDefrag() {
         sources.splice(0, sources.length, ...selected)
         const used = new TextEncoder().encode(sourceContext(sources)).length
         const evidenceBudget = bytes - used - 180
-        let evidence = ''
-        let cost = 0
-        for (const char of hasEvidence ? executed.evidence : '') {
-          const n = new TextEncoder().encode(char).length
-          if (cost + n > evidenceBudget) break
-          evidence += char
-          cost += n
-        }
-        retrievalContext =
-          evidence +
-          (hasEvidence && evidence.length < executed.evidence.length
-            ? '\n[Tool evidence excerpt ends here; full execution details are shown in the activity panel.]'
-            : '') +
-          sourceContext(sources)
+        const evidence = agentEvidence(assistant().steps!, executed.limited, evidenceBudget)
+        retrievalContext = evidence + sourceContext(sources)
       } else {
         sources.splice(
           0,
@@ -729,6 +723,8 @@ export function useDefrag() {
         retrievalContext = sourceContext(sources)
       }
       assistant().sources = sources
+      const summarizingRun = assistant().annotations?.some((entry) => entry.kind === 'execution')
+      if (summarizingRun) retrievalContext += EXECUTION_SUMMARY_INSTRUCTIONS
       context = contextMessages(
         conversation.messages,
         preferences.value,
@@ -793,6 +789,10 @@ export function useDefrag() {
         return
       }
       chatRequest = id
+      const explanationChannel = new Channel<Frame>()
+      explanationChannel.onmessage = (frame) => {
+        if (chatRequest === id && frame.status) showProgress(frame.status)
+      }
       let result = await invoke<{
         content: string
         stopped: boolean
@@ -805,8 +805,18 @@ export function useDefrag() {
         assistantMessageId: assistantId,
         model: model.value,
         messages: context,
-        onEvent: channel,
+        mode: summarizingRun ? 'execution_summary' : undefined,
+        responseSchema: summarizingRun ? EXECUTION_SUMMARY_SCHEMA : undefined,
+        onEvent: summarizingRun ? explanationChannel : channel,
       })
+      if (summarizingRun) {
+        if (result.stopped || stopRequested) {
+          assistant().state = 'stopped'
+          return
+        }
+        if (result.truncated) throw Error('The execution explanation exceeded its response budget.')
+        result = { ...result, content: parseExecutionSummary(result.content) }
+      }
       // The final snapshot is authoritative even if an IPC stream callback is delayed.
       chatRequest = ''
       if (result.tokens_per_second)

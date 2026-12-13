@@ -186,14 +186,18 @@ try {
       const answer = await ask('Use Python to compute the SHA256 digest of the UTF-8 text "orbit".')
       const digest = createHash('sha256').update('orbit').digest('hex')
       const output = answer.annotations.find(
-        (note) => note.kind === 'output' && note.content.includes(digest),
+        (note) => note.kind === 'execution' && note.content.includes(digest),
       )
       expect(output).toBeTruthy()
-      const annotation = page.locator('blockquote.app-annotation[data-kind="output"]').last()
-      await expect(annotation.locator('summary')).toContainText('Tool output')
-      await annotation.locator('summary').click()
+      const annotation = page.locator('blockquote.app-annotation[data-kind="execution"]').last()
+      await expect(annotation.locator('.execution-record-title')).toContainText(
+        'Recorded execution',
+      )
       await expect(annotation).toContainText(digest)
-      await annotation.getByRole('button', { name: 'Copy code', exact: true }).click()
+      await annotation
+        .locator('.execution-output')
+        .getByRole('button', { name: 'Copy code', exact: true })
+        .click()
       await expect(
         annotation.getByRole('button', { name: 'Code copied', exact: true }),
       ).toBeVisible()

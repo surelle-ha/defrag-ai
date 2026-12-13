@@ -771,16 +771,16 @@ watch(currentId, async () => {
                   :seed="message.id"
                   @settle="(seconds: number) => (message.thoughtSeconds ??= seconds)"
                 />
+                <AppAnnotations
+                  v-if="message.annotations?.length"
+                  :annotations="message.annotations"
+                />
                 <MarkdownMessage
                   v-if="message.content"
                   :content="message.content"
                   :streaming="message.state === 'streaming'"
                 />
                 <SourceCards v-if="message.sources?.length" :sources="message.sources" />
-                <AppAnnotations
-                  v-if="message.annotations?.length"
-                  :annotations="message.annotations"
-                />
                 <AppAnnotations
                   v-if="
                     !message.content &&

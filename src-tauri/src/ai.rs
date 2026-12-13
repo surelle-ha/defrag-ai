@@ -519,14 +519,14 @@ pub async fn chat(
     let memory = mode.as_deref() == Some("memory");
     let title = mode.as_deref() == Some("title");
     let agent = mode.as_deref() == Some("agent");
-    if response_schema
-        .as_ref()
-        .is_some_and(|schema| !agent || !schema.is_object() || schema.to_string().len() > 20000)
-    {
+    let execution_summary = mode.as_deref() == Some("execution_summary");
+    if response_schema.as_ref().is_some_and(|schema| {
+        (!agent && !execution_summary) || !schema.is_object() || schema.to_string().len() > 20000
+    }) {
         return Err("Invalid tool response schema.".into());
     }
     let compact = match mode.as_deref() {
-        None | Some("reply") => false,
+        None | Some("reply") | Some("execution_summary") => false,
         Some("compact") | Some("memory") | Some("title") | Some("agent") => true,
         _ => return Err("Unknown conversation mode.".into()),
     };
@@ -607,7 +607,7 @@ pub async fn chat(
         .sum();
     let output_tokens = if title {
         80
-    } else if agent {
+    } else if agent || execution_summary {
         1536
     } else if compact {
         256
@@ -626,10 +626,10 @@ pub async fn chat(
             r = state.client.post(format!("{url}/v1/chat/completions")).bearer_auth(key).json(&{
                 let mut payload = json!({
                 "model": model.id, "messages": messages, "stream": true, "max_tokens": output_tokens,
-                "temperature": if agent {0.0} else if compact { 0.2 } else { 0.7 }, "chat_template_kwargs": { "enable_thinking": false },
+                "temperature": if agent {0.0} else if compact || execution_summary { 0.2 } else { 0.7 }, "chat_template_kwargs": { "enable_thinking": false },
                 "stream_options": {"include_usage": true}
                 });
-                if memory || title || agent {
+                if memory || title || agent || execution_summary {
                     payload["response_format"] = json!({"type":"json_object"});
                     if let Some(schema) = &response_schema {
                         payload["response_format"]["schema"] = schema.clone();

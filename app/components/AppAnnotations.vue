@@ -13,7 +13,11 @@ defineProps<{ annotations: AppAnnotation[] }>()
       class="app-annotation"
       :data-kind="annotation.kind"
     >
-      <details :open="annotation.kind === 'notice'">
+      <ExecutionRecord
+        v-if="annotation.kind === 'execution' && annotation.execution"
+        :annotation="annotation"
+      />
+      <details v-else :open="annotation.kind === 'notice'">
         <summary>
           <Info v-if="annotation.kind === 'notice'" :size="13" /><FileCheck
             v-else-if="annotation.kind === 'receipt'"

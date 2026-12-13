@@ -61,3 +61,11 @@ The former project-type table and project_search action are removed. file_search
 No regex decides whether a question is a personal recall, hashing, programming, or filesystem task. The planner can finish without executing, ask a model-authored clarification, inspect evidence, or revise a failed action. Permissions and resource bounds remain deterministic controller responsibilities. Model capability limits remain visible rather than being hidden behind task-specific behavior.
 
 App-generated notices, exact tool stdout/results, and verified paths have origin metadata and render in labeled blockquotes. Tool output is literal, copyable, and collapsed by default. Saved conversations retain annotations separately from assistant text, and subsequent turns receive bounded quoted records. Unit coverage asserts that the composable preserves the final model reply unchanged after tool execution.
+
+## Grounded execution answers (0.9.4)
+
+Previously the final-answer evidence omitted program input and supplied only tool output. The model could therefore generate another implementation while the original output appeared separately below it. Execution annotations now bind each actual submitted program to its result using the recorded step ID. A highlighted code/output card appears before the explanation, and source copying uses the stored source directly. Unexecuted proposals remain notices rather than being labeled as executed.
+
+The final stage for recorded code executions uses a bounded JSON explanation schema. It receives both input and output, explains the observed run in prose/math, and cannot add a second fenced, indented, or HTML code block. Raw JSON chunks are not streamed into the visible reply. Normal replies retain streaming. Explanations remain model-authored; invalid explanations report an error while the actual run record stays available. No question keywords, project types, or mathematical operations select this mode; it follows actual recorded execution metadata.
+
+Evidence is serialized within a byte budget without cutting outer JSON. Individual input/output excerpts carry flags, and older records may be omitted with a count. Saved execution annotations preserve their source and origin for subsequent quoted context. This constrains response format and provenance; it does not prove every statement in an explanation is correct.

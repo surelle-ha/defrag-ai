@@ -82,7 +82,16 @@ it('keeps the model-authored reply and attaches exact runtime output as an app r
           stopped: false,
           truncated: false,
         }
-      return { content: modelReply, stopped: false, truncated: false }
+      expect(args.mode).toBe('execution_summary')
+      expect(JSON.stringify(args.messages)).toContain('print(sum([3,4]))')
+      expect(JSON.stringify(args.messages)).toContain('7')
+      args.onEvent.onmessage({ message: { content: '{"explanation":"' } })
+      expect(state.current.value!.messages.at(-1)!.content).toBe('')
+      return {
+        content: JSON.stringify({ explanation: modelReply }),
+        stopped: false,
+        truncated: false,
+      }
     }
   })
   let state!: ReturnType<typeof useDefrag>
@@ -100,7 +109,21 @@ it('keeps the model-authored reply and attaches exact runtime output as an app r
   const message = state.current.value!.messages.at(-1)!
   expect(message.content).toBe(modelReply)
   expect(message.annotations).toEqual([
-    { origin: 'app', kind: 'output', tool: 'python', content: '```text\n7\n```', excerpt: false },
+    {
+      origin: 'app',
+      kind: 'execution',
+      tool: 'python',
+      content: '```text\n7\n```',
+      excerpt: false,
+      execution: {
+        stepId: message.steps![0]!.id,
+        source: 'print(sum([3,4]))',
+        language: 'python',
+        status: 'done',
+        exitCode: 0,
+        elapsedMs: expect.any(Number),
+      },
+    },
   ])
   expect(message.state).toBe('complete')
   expect(message.content).not.toContain('Python returned')
