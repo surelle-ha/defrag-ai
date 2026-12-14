@@ -186,13 +186,13 @@ onUnmounted(() => previous?.isConnected && previous.focus())
               <div class="impact-number">
                 <strong
                   >{{ impact ? number(impact.avoidedGrams) : '—' }}<small>g CO₂e</small></strong
-                ><span>estimated avoided vs cloud baseline</span>
+                ><span>scenario difference vs cloud</span>
               </div>
               <p class="impact-explanation">
                 {{
                   impact && impact.avoidedGrams < 0
                     ? 'The local estimate is higher with these assumptions. A negative value means additional emissions.'
-                    : 'Compare recorded local inference with a cloud request scenario.'
+                    : 'Compare an assumed local power draw with a cloud query scenario. Neither value is a device measurement.'
                 }}
               </p>
               <div class="impact-comparison">
@@ -216,9 +216,30 @@ onUnmounted(() => previous?.isConnected && previous.focus())
                 <SlidersHorizontal :size="13" /> Assumptions &amp; methodology
               </button>
               <div v-if="showAssumptions" class="impact-assumptions">
+                <label class="field-label"
+                  >Cloud scenario
+                  <select
+                    :value="String(assumptions.cloudWhPerRequest)"
+                    @change="saveAssumption('cloudWhPerRequest', $event)"
+                  >
+                    <option value="2.9">Average query � 2.9 Wh</option>
+                    <option value="0.33">Median query � 0.33 Wh</option>
+                    <option value="2.7">90th percentile � 2.7 Wh</option>
+                    <option
+                      v-if="![2.9, 0.33, 2.7].includes(assumptions.cloudWhPerRequest)"
+                      :value="String(assumptions.cloudWhPerRequest)"
+                    >
+                      Custom
+                    </option>
+                  </select>
+                </label>
+                <p>
+                  Aggregate totals use the published average by default. The median describes a
+                  typical query and is a separate scenario.
+                </p>
                 <div class="impact-inputs">
                   <label class="field-label"
-                    >Local device power (W)<input
+                    >Additional AI power above idle (W)<input
                       type="number"
                       min="0"
                       max="2000"
@@ -249,15 +270,22 @@ onUnmounted(() => previous?.isConnected && previous.focus())
                   /></label>
                 </div>
                 <p>
-                  Local Wh = recorded runtime seconds × assumed device watts ÷ 3,600. Cloud Wh =
-                  tracked reply requests × energy per request. Each is multiplied by its electricity
-                  intensity ÷ 1,000 to obtain grams CO₂e.
+                  Local Wh = recorded model-request wall time in seconds × assumed device watts ÷
+                  3,600. Cloud Wh = tracked query turns × energy per query (including agent steps).
+                  Each is multiplied by its electricity intensity ÷ 1,000 to obtain grams CO₂e.
                 </p>
                 <p>
                   45 W and 400 g/kWh are editable scenario assumptions, not device or grid
-                  measurements. The 0.33 Wh cloud default uses OpenAI’s published median for July
-                  2026; query size, models and hardware differ. This comparison excludes unrecorded
-                  work, document indexing, downloads, idle time, training and manufacturing.
+                  measurements. The 2.9 Wh default uses OpenAI’s published average for July 2026;
+                  0.33 Wh is the median scenario. Query size, models and hardware differ. This
+                  comparison excludes unrecorded work, document indexing, downloads, idle time,
+                  training and manufacturing.
+                </p>
+                <p v-if="impact?.breakEvenSeconds != null">
+                  Energy break-even in this scenario: {{ number(impact.breakEvenSeconds) }} local
+                  seconds per query. Recorded total: {{ impact.queries }} queries. Model loading and
+                  internal planning are included in local request time; tools, indexing,
+                  transcription, downloads and idle power are not metered.
                 </p>
                 <div class="impact-assumption-actions">
                   <button class="secondary-button" @click="reference">

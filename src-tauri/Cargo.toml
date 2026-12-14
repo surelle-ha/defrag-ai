@@ -1,10 +1,10 @@
 [package]
 name = "defrag-ai"
-version = "0.9.5"
+version = "0.10.0"
 description = "A local AI workspace with Windows capture protection"
 authors = ["Defrag AI"]
 edition = "2021"
-rust-version = "1.87"
+rust-version = "1.88"
 
 [lib]
 name = "defrag_ai_lib"
@@ -32,6 +32,10 @@ base64 = "0.22"
 scraper = "0.27"
 chrono = { version = "0.4", features = ["clock"] }
 rquickjs = { version = "0.15", default-features = false, features = ["std"] }
+rmcp = { version = "3.13.0", default-features = false, features = ["client", "which-command", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+process-wrap = { version = "11", features = ["tokio1"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_Storage_FileSystem"] }

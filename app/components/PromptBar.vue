@@ -904,6 +904,7 @@ defineExpose({ focusInput, closeMenus })
         </button>
         <slot name="tools" />
         <span class="prompt-bar__spacer" />
+        <slot name="voice" />
         <button
           v-if="hasDictate"
           type="button"

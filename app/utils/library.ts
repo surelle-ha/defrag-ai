@@ -48,12 +48,24 @@ export async function readLibraryDocument(file: File) {
     } finally {
       await loading.destroy()
     }
+  } else if (ext === 'xlsx' || ext === 'pptx') {
+    const { readWorkbook, readPresentation } = await import('./office')
+    pages =
+      ext === 'xlsx'
+        ? (await readWorkbook(buffer)).map((s, i) => ({
+            page: i + 1,
+            text: s.name + '\n' + s.rows.map((r) => r.join('\t')).join('\n'),
+          }))
+        : (await readPresentation(buffer)).map((s, i) => ({
+            page: i + 1,
+            text: s.title + '\n' + s.text.join('\n'),
+          }))
   } else if (ext === 'docx') {
     const { extractRawText } = await import('mammoth/mammoth.browser')
     pages = [{ page: 0, text: (await extractRawText({ arrayBuffer: buffer })).value }]
   } else if (['txt', 'md', 'csv', 'json'].includes(ext || ''))
     pages = [{ page: 0, text: await file.text() }]
-  else throw new Error('Choose PDF, DOCX, TXT, Markdown, CSV, or JSON.')
+  else throw new Error('Choose PDF, DOCX, XLSX, PPTX, TXT, Markdown, CSV, or JSON.')
   if (!pages.some((p) => p.text.trim()) || pages.some((p) => p.text.includes('\0')))
     throw new Error('No readable text found. Scanned PDFs need OCR before import.')
   if (pages.reduce((n, p) => n + new TextEncoder().encode(p.text).length, 0) > 2_000_000)

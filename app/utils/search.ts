@@ -20,6 +20,18 @@ export type SearchResult = {
 }
 export const SEARCH_PAGES = [
   {
+    target: 'mcp',
+    title: 'MCP connections',
+    description: 'Connect local and remote Model Context Protocol tools',
+    keywords: 'mcp servers stdio http integrations tools',
+  },
+  {
+    target: 'voice',
+    title: 'Voice input',
+    description: 'Local speech model, microphone dictation and auto-send',
+    keywords: 'voice whisper microphone transcription audio speech',
+  },
+  {
     target: 'agent',
     title: 'Tools & agent',
     description:
@@ -30,7 +42,7 @@ export const SEARCH_PAGES = [
     target: 'models',
     title: 'Models & device',
     description: 'Installed models, downloads, storage and device details',
-    keywords: 'model weights huggingface gguf cpu ram disk',
+    keywords: 'model weights gguf cpu ram disk',
   },
   {
     target: 'performance',

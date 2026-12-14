@@ -13,6 +13,12 @@ export function agentActionSchema(
     maxItems: 24,
   }
   const fields: Record<string, Record<string, unknown>> = {
+    mcp: {
+      serverId: { type: 'string', maxLength: 100 },
+      name: { type: 'string', maxLength: 256 },
+      arguments: { type: 'object', additionalProperties: true },
+    },
+    mcp_discover: { query: { type: 'string', maxLength: 500 } },
     clarify: { message: { type: 'string', minLength: 1, maxLength: 1000 } },
     blocked: { message: { type: 'string', minLength: 1, maxLength: 1000 } },
     validate: {

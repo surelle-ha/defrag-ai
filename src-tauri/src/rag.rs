@@ -427,7 +427,8 @@ pub async fn rag_import(
     if name.is_empty()
         || name.len() > 260
         || name.contains(['/', '\\', '\0'])
-        || !["pdf", "docx", "txt", "md", "csv", "json"].contains(&extension.as_str())
+        || !["pdf", "docx", "xlsx", "pptx", "txt", "md", "csv", "json"]
+            .contains(&extension.as_str())
         || data.len() > MAX_SOURCE * 4 / 3 + 8
         || pages.is_empty()
         || pages.len() > 2000
@@ -482,6 +483,37 @@ pub async fn rag_import(
 pub async fn rag_reindex(app: AppHandle, state: State<'_, Rag>, id: String) -> Result<(), String> {
     let _guard = state.gate.try_lock().map_err(|_| "Library is busy.")?;
     state.index(&app, &id).await
+}
+#[tauri::command]
+pub fn rag_document(state: State<Rag>, id: String) -> Result<Value, String> {
+    uuid::Uuid::parse_str(&id).map_err(|_| "Invalid document ID.")?;
+    let name: String = state
+        .db()?
+        .query_row("SELECT name FROM documents WHERE id=?", [&id], |r| r.get(0))
+        .map_err(|_| "Document is no longer in the Library.")?;
+    let extension = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    if !["pdf", "docx", "xlsx", "pptx", "txt", "md", "csv", "json"].contains(&extension.as_str()) {
+        return Err("Unsupported document format.".into());
+    }
+    let root = state
+        .root
+        .join("originals")
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let path = root
+        .join(format!("{id}.{extension}"))
+        .canonicalize()
+        .map_err(|_| "The Library copy is missing. Import the original again.")?;
+    if path.parent() != Some(root.as_path())
+        || path.metadata().map_err(|e| e.to_string())?.len() > MAX_SOURCE as u64
+    {
+        return Err("Document is outside Library storage or exceeds 20 MB.".into());
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_SOURCE {
+        return Err("Document exceeds 20 MB.".into());
+    }
+    Ok(json!({"name":name,"data":base64::engine::general_purpose::STANDARD.encode(bytes)}))
 }
 #[tauri::command]
 pub async fn rag_delete(state: State<'_, Rag>, id: String) -> Result<(), String> {

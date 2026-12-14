@@ -34,6 +34,7 @@ import {
   Zap,
   Paperclip,
   Image as ImageIcon,
+  Mic,
 } from '@lucide/vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -43,6 +44,7 @@ import { readAttachment, DOCUMENT_ACCEPT, IMAGE_ACCEPT, type Attachment } from '
 import type { Preferences } from '~/utils/preferences'
 import type { PromptBarSource } from '~/components/PromptBar.vue'
 import type { SearchResult } from '~/utils/search'
+import { promptSuggestions } from '~/utils/suggestions'
 
 const d = useDefrag()
 const motion = useMotion()
@@ -277,35 +279,23 @@ async function navigateSearch(result: SearchResult) {
   else if (result.target === 'search')
     document.querySelector<HTMLInputElement>('[aria-label="Search your workspace"]')?.focus()
 }
-const prompts = [
-  {
-    icon: Feather,
-    title: 'Find the right words',
-    description: 'A first draft, a fresh perspective.',
-    prompt:
-      'Help me write a thoughtful, concise email. Ask me who it is for and what I want to say.',
-  },
-  {
-    icon: Code2,
-    title: 'Untangle a problem',
-    description: 'Think through code, one step at a time.',
-    prompt: 'Help me debug some code. Ask me for the code and the behavior I am seeing.',
-  },
-  {
-    icon: Sparkles,
-    title: 'Make room for an idea',
-    description: 'Turn a small thought into a starting point.',
-    prompt:
-      'Be my brainstorming partner. Ask me what idea I want to explore, then help me find three directions.',
-  },
-  {
-    icon: Zap,
-    title: 'Make sense of anything',
-    description: 'Less noise. A little more clarity.',
-    prompt:
-      'Help me understand a complex topic. Ask me what I am curious about and explain it simply.',
-  },
-]
+const suggestionSeed = ref(Date.now())
+const prompts = computed(() =>
+  promptSuggestions(
+    {
+      images: activeModel.value?.images,
+      documents: activeModel.value?.documents,
+      library: !!d.rag.status.value?.documents.length,
+      mcp: !!d.mcp.status.value.tools.length,
+    },
+    suggestionSeed.value,
+  ),
+)
+function refreshSuggestions() {
+  suggestionSeed.value = crypto.getRandomValues(new Uint32Array(1))[0]!
+}
+watch(currentId, refreshSuggestions)
+
 const modelLabel = computed(
   () => library.value.find((m) => m.name === model.value)?.label || model.value,
 )
@@ -387,6 +377,42 @@ watch(model, () => {
     d.notify('Attachments removed', 'The selected model does not support them.', 'info')
   attachments.value = kept
 })
+const voicePill = ref<{ stop: (reason?: string) => void }>()
+const voiceListening = ref(false)
+let voiceTimer: ReturnType<typeof setTimeout> | undefined
+let recordingChat = ''
+function startVoice() {
+  clearTimeout(voiceTimer)
+  voiceListening.value = true
+  recordingChat = currentId.value
+}
+async function receiveVoiceStream(stream: MediaStream) {
+  try {
+    await d.voice.begin(stream)
+    if (voiceListening.value && d.voice.recording.value)
+      voiceTimer = setTimeout(() => voicePill.value?.stop('release'), 60000)
+  } catch (e) {
+    voicePill.value?.stop('cancel')
+    d.notify('Microphone unavailable', String(e), 'error')
+  }
+}
+async function stopVoice(info: { reason: string }) {
+  voiceListening.value = false
+  clearTimeout(voiceTimer)
+  const text = await d.voice.stop(info.reason)
+  if (text && recordingChat === currentId.value && !busy.value) {
+    draft.value = [draft.value.trim(), text].filter(Boolean).join('\n')
+    if (d.voice.autoSend.value) await send()
+  }
+  if (d.voice.error.value) d.notify('Voice input', d.voice.error.value, 'error')
+  if (info.reason === 'mic-denied')
+    d.notify('Microphone unavailable', 'Allow microphone access in Windows and try again.', 'error')
+}
+watch(currentId, () => voicePill.value?.stop('cancel'))
+watch([settings, libraryOpen, profileOpen], (values) => {
+  if (values.some(Boolean)) voicePill.value?.stop('cancel')
+})
+onUnmounted(() => clearTimeout(voiceTimer))
 function choosePrompt(prompt: string) {
   draft.value = prompt
   input.value?.focusInput()
@@ -419,7 +445,14 @@ async function copy(id: string, text: string) {
   }
 }
 function keydown(event: KeyboardEvent) {
-  if (d.hostApproval.value || d.desktopApproval.value || d.files.review.value) return
+  if (event.key === 'Escape' && (voiceListening.value || d.voice.transcribing.value)) {
+    event.preventDefault()
+    if (voiceListening.value) voicePill.value?.stop('escape')
+    else void d.voice.cancel()
+    return
+  }
+  if (d.mcp.review.value || d.hostApproval.value || d.desktopApproval.value || d.files.review.value)
+    return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     if (onboarded.value && !customize.value) {
@@ -539,6 +572,15 @@ watch(currentId, async () => {
             <Pin :size="15" />
           </button>
         </nav>
+        <button
+          v-if="d.updates.info.value?.available"
+          class="update-indicator"
+          :title="`Version ${d.updates.info.value.version} available`"
+          aria-label="App update available"
+          @click="openSettings('about')"
+        >
+          Update available
+        </button>
         <span class="titlebar-divider" /><span
           class="titlebar-conversation"
           data-tauri-drag-region
@@ -660,33 +702,26 @@ watch(currentId, async () => {
           ><small>{{ current.branches[current.activeBranch || 0]?.label }}</small>
         </div>
         <Transition appear :css="false" @enter="motion.welcome" @enter-cancelled="motion.cancel">
-          <section v-if="!current?.messages.length" class="welcome">
-            <div class="welcome-topline"><span />A LITTLE SPACE TO THINK<span /></div>
-            <div class="welcome-symbol" aria-hidden="true">
-              <div class="orbit orbit-one" />
-              <div class="orbit orbit-two" />
-              <div class="orb"><BrandIcon /></div>
-              <span class="star star-one">✦</span><span class="star star-two">✧</span>
+          <section
+            v-if="!current?.messages.length"
+            class="welcome welcome-clean"
+            aria-label="Suggested prompts"
+          >
+            <div class="welcome-heading">
+              <span>Explore a starting point</span
+              ><button type="button" class="secondary-button" @click="refreshSuggestions">
+                New ideas
+              </button>
             </div>
-            <h1>Clear your mind.<br /><em>Find your next thought.</em></h1>
-            <p class="welcome-description">
-              A quiet place for big ideas, small questions,<br />and everything you’re figuring out.
-            </p>
             <div class="prompt-grid">
               <button
                 v-for="prompt in prompts"
                 :key="prompt.title"
                 @click="choosePrompt(prompt.prompt)"
               >
-                <component :is="prompt.icon" :size="19" :stroke-width="1.5" /><strong>{{
-                  prompt.title
-                }}</strong
-                ><span>{{ prompt.description }}</span
-                ><ArrowUpRight class="prompt-arrow" :size="15" />
+                <small>{{ prompt.category }}</small><strong>{{ prompt.title }}</strong
+                ><span>{{ prompt.prompt }}</span>
               </button>
-            </div>
-            <div class="private-note">
-              <LockKeyhole :size="12" /> On your device. In your own space.
             </div>
           </section>
         </Transition>
@@ -911,7 +946,9 @@ watch(currentId, async () => {
           :efforts="[]"
           source-actions
           :busy="busy"
-          :sending-disabled="readingAttachment"
+          :sending-disabled="
+            readingAttachment || d.voice.recording.value || d.voice.transcribing.value
+          "
           :has-attachments="!!attachments.length"
           input-label="Message Defrag AI"
           placeholder="What’s on your mind?"
@@ -953,6 +990,39 @@ watch(currentId, async () => {
                 </button>
               </div>
             </div>
+          </template>
+          <template #voice>
+            <button
+              v-if="!d.voice.status.value.ready"
+              type="button"
+              class="prompt-bar__tool"
+              aria-label="Set up voice input"
+              title="Set up voice input"
+              @click="openSettings('voice')"
+            >
+              <Mic :size="16" />
+            </button>
+            <button
+              v-else-if="d.voice.transcribing.value"
+              type="button"
+              class="secondary-button"
+              aria-label="Cancel transcription"
+              @click="d.voice.cancel()"
+            >
+              Transcribing… ×
+            </button>
+            <VoicePill
+              v-else
+              ref="voicePill"
+              reactive="mic"
+              :size="28"
+              background="#242424"
+              :disabled="busy || readingAttachment || d.voice.working.value"
+              aria-label="Record voice message"
+              @start="startVoice"
+              @stream="receiveVoiceStream"
+              @stop="stopVoice"
+            />
           </template>
           <template #tools>
             <div class="search-toggles">
@@ -1072,6 +1142,15 @@ watch(currentId, async () => {
       @close="searchOpen = false"
       @navigate="navigateSearch"
     />
+    <ConfirmDialog
+      v-if="d.updates.confirm.value"
+      title="Update and restart?"
+      :description="`Download version ${d.updates.info.value?.version}, verify the installer, and restart Defrag AI? Local models, Library, settings and saved conversations stay in place.`"
+      confirm-label="Update and restart"
+      @cancel="d.updates.confirm.value = false"
+      @confirm="d.updates.install()"
+    />
+    <McpReview v-if="d.mcp.review.value" :review="d.mcp.review.value" @decide="d.mcp.decide" />
     <ProfileModal v-if="profileOpen" :state="d" @close="profileOpen = false" />
     <LibraryModal
       v-if="libraryOpen"

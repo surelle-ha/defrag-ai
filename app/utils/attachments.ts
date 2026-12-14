@@ -5,7 +5,7 @@ export type Attachment = {
   text?: string
   dataUrl?: string
 }
-export const DOCUMENT_ACCEPT = '.txt,.md,.csv,.json,.pdf,.docx'
+export const DOCUMENT_ACCEPT = '.txt,.md,.csv,.json,.pdf,.docx,.xlsx,.pptx'
 export const IMAGE_ACCEPT = '.png,.jpg,.jpeg,.webp'
 export const MAX_DOCUMENT_CHARS = 12000
 
@@ -36,7 +36,18 @@ export async function readAttachment(file: File, kind: Attachment['kind']): Prom
     }
     return result
   }
-  if (ext === 'docx') {
+  if (ext === 'xlsx' || ext === 'pptx') {
+    const { readWorkbook, readPresentation } = await import('./office')
+    const buffer = await file.arrayBuffer()
+    result.text =
+      ext === 'xlsx'
+        ? (await readWorkbook(buffer))
+            .map((s) => `${s.name}\n${s.rows.map((r) => r.join('\t')).join('\n')}`)
+            .join('\n\n')
+        : (await readPresentation(buffer))
+            .map((s, i) => `Slide ${i + 1}: ${s.title}\n${s.text.join('\n')}`)
+            .join('\n\n')
+  } else if (ext === 'docx') {
     const { extractRawText } = await import('mammoth/mammoth.browser')
     result.text = (await extractRawText({ arrayBuffer: await file.arrayBuffer() })).value
   } else if (ext === 'pdf') {

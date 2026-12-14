@@ -107,6 +107,9 @@ pub fn sync_usage(state: State<Usage>, chats: Vec<InventoryChat>) -> Result<(), 
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
+fn query_count(db: &Connection) -> Result<i64, String> {
+    db.query_row("SELECT COUNT(DISTINCT CASE WHEN length(id)>=36 AND substr(id,9,1)='-' AND substr(id,14,1)='-' AND substr(id,19,1)='-' AND substr(id,24,1)='-' THEN substr(id,1,36) ELSE id END) FROM requests WHERE kind IN ('reply','agent','compact')",[],|r|r.get(0)).map_err(|e|e.to_string())
+}
 #[tauri::command]
 pub fn usage_status(state: State<Usage>) -> Result<Value, String> {
     let db = state.db()?;
@@ -125,12 +128,36 @@ pub fn usage_status(state: State<Usage>) -> Result<Value, String> {
         })
         .map_err(|e| e.to_string())?;
     Ok(
-        json!({"chats":count("SELECT COUNT(*) FROM chats")?,"userMessages":count("SELECT COUNT(*) FROM messages WHERE role='user'")?,"assistantReplies":count("SELECT COUNT(*) FROM messages WHERE role='assistant'")?,"generatedTokens":count("SELECT COALESCE(SUM(generated),0) FROM requests")?,"promptTokens":count("SELECT COALESCE(SUM(prompt),0) FROM requests")?,"replyRequests":count("SELECT COUNT(*) FROM requests WHERE kind='reply'")?,"internalRequests":count("SELECT COUNT(*) FROM requests WHERE kind!='reply'")?,"unreportedRequests":count("SELECT COUNT(*) FROM requests WHERE generated IS NULL")?,"seconds":seconds,"started":started}),
+        json!({"chats":count("SELECT COUNT(*) FROM chats")?,"userMessages":count("SELECT COUNT(*) FROM messages WHERE role='user'")?,"assistantReplies":count("SELECT COUNT(*) FROM messages WHERE role='assistant'")?,"generatedTokens":count("SELECT COALESCE(SUM(generated),0) FROM requests")?,"promptTokens":count("SELECT COALESCE(SUM(prompt),0) FROM requests")?,"replyRequests":count("SELECT COUNT(*) FROM requests WHERE kind='reply'")?,"queryRequests":query_count(&db)?,"internalRequests":count("SELECT COUNT(*) FROM requests WHERE kind!='reply'")?,"unreportedRequests":count("SELECT COUNT(*) FROM requests WHERE generated IS NULL")?,"seconds":seconds,"started":started}),
     )
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn query_turns_group_agent_passes_and_exclude_background_requests() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE requests(id TEXT,kind TEXT);")
+            .unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        for (suffix, kind) in [
+            ("-agent-1", "agent"),
+            ("-agent-2", "agent"),
+            ("", "reply"),
+            ("-memory", "memory"),
+            ("-title", "title"),
+        ] {
+            db.execute(
+                "INSERT INTO requests VALUES(?,?)",
+                params![format!("{id}{suffix}"), kind],
+            )
+            .unwrap();
+        }
+        assert_eq!(query_count(&db).unwrap(), 1);
+        db.execute("INSERT INTO requests VALUES('legacy-reply','reply')", [])
+            .unwrap();
+        assert_eq!(query_count(&db).unwrap(), 2);
+    }
     #[test]
     fn events_and_message_ids_are_idempotent_without_retaining_text() {
         let path =

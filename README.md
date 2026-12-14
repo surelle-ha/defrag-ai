@@ -8,13 +8,17 @@ The interface uses a neutral black/charcoal palette with white accents. Anime.js
 
 ![Defrag AI desktop app](docs/preview.png)
 
-The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, and welcome screen. AI responses use a generic sparkles icon. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
+The app uses a charcoal adaptation of Isaac Newton’s historical painted portrait in the Windows icon, tray, favicon, and first-open screen. AI responses use a generic sparkles icon. The master is `public/icon.png`; regenerate platform icons with `pnpm tauri icon public/icon.png`. See [the research and generation prompt](docs/branding.md).
 
 ## Build and release pipeline
 
 Main-branch pushes and pull requests run frontend checks, release-metadata tests, Rust tests, and a Windows installer build. Pushing a version tag such as `v0.9.1` runs those checks for the tagged commit, uploads the installer and `SHA256SUMS.txt`, and publishes a GitHub Release. Prerelease tags are marked as prereleases. A published release is preserved on reruns.
 
 The **Publish Windows release** workflow also accepts an existing tag through **Run workflow**. Version files must match the tag. See [release instructions](docs/RELEASING.md).
+
+## Connections, previews and voice (0.10)
+
+Settings → **MCP connections** adds local stdio programs and Streamable HTTP endpoints, with actual tool schemas supplied to the agent and one-use/session call approval. **Voice input** prepares a verified local multilingual speech model; Vue Bits VoicePill records dictation with cancellation, review-before-send and auto-send. The empty chat shows a rotating bank of 92 suggestions without the large introduction. Library copies now have local PDF, Word, spreadsheet, presentation, Markdown and text viewers. **About** checks stable releases and offers confirmed download, checksum verification, installation and restart. See [setup, limits and implementation](docs/INTEGRATIONS.md).
 
 ## General agent planning and app annotations (0.9.2)
 
@@ -149,7 +153,7 @@ The setup script accepts any ID above with `-Model`. Model source repositories, 
 
 AI replies use the supplied **TextType** component with a streaming mode: incoming text is progressively revealed without restarting the sentence, inventing typos, or looping a reply. A render slot preserves sanitized Markdown, highlighted code, math, and code-copy controls. Completed/restored replies appear immediately; stop/final snapshots flush pending text. Reduced-motion preferences remove the reveal delay and moving cursor.
 
-The supplied **PromptBar** replaces the composer. Its model menu lists actual installed local models; the topbar displays the conversation title. The plus menu connects to document/image attachment actions supported by the active model, Library search, web search, and model management. Existing source switches and the online-query disclosure remain visible. Unsupported demo connectors, dictation, and reasoning-effort controls are not presented. Empty/invalid submissions retain their drafts, and the arrow morphs into a stop control during generation.
+The supplied **PromptBar** replaces the composer. Its model menu lists actual installed local models; the topbar displays the conversation title. The plus menu connects to document/image attachment actions supported by the active model, Library search, web search, and model management. Existing source switches and the online-query disclosure remain visible. Unsupported demo connectors and reasoning-effort controls are not presented. Empty/invalid submissions retain their drafts, and the arrow morphs into a stop control during generation.
 
 Short plain questions (up to 160 characters) use **LatticeLoader**. Other requests choose between LatticeLoader and the existing ThoughtLine once per message, using the random message ID for a stable selection. The preparation timer settles when the first answer arrives, and the chosen loader is retained with saved chat versions. Animations respect reduced motion and use the charcoal palette.
 
@@ -161,9 +165,9 @@ Click the sidebar footer to open **Profile**. SpotlightCard surfaces show the us
 
 ### Impact is an editable scenario
 
-Profile labels its comparison **ESTIMATE**. Local energy is recorded runtime seconds × assumed device watts ÷ 3,600, in Wh. Cloud energy is tracked reply requests × assumed Wh/request. Each is multiplied by its electricity intensity in g CO₂e/kWh ÷ 1,000. Avoided emissions are cloud minus local; negative results are shown when the local estimate is higher.
+Profile labels its comparison **ESTIMATE**. Local energy is recorded runtime seconds × assumed device watts ÷ 3,600, in Wh. Cloud energy is tracked query turns × assumed Wh/query. Each is multiplied by its electricity intensity in g CO₂e/kWh ÷ 1,000. Avoided emissions are cloud minus local; negative results are shown when the local estimate is higher.
 
-Defaults of **45 W** and **400 g CO₂e/kWh** are editable assumptions, not measured power or grid readings. The **0.33 Wh/request** cloud default uses the July 2026 median reported by [OpenAI](https://openai.com/index/how-much-water-and-electricity-does-ai-use/). This is a comparison scenario, not a like-for-like measurement: cloud and local models, query sizes, hardware, and electricity supplies differ. Document indexing, downloads, idle time, unrecorded work, training, and hardware manufacturing are excluded. The Profile methodology panel exposes the formulas, assumptions, source, and reset control.
+Defaults of **45 W** and **400 g CO₂e/kWh** are editable assumptions, not measured power or grid readings. The **2.9 Wh/query** cloud default uses the July 2026 average reported by [OpenAI](https://openai.com/index/how-much-water-and-electricity-does-ai-use/). This is a comparison scenario, not a like-for-like measurement: cloud and local models, query sizes, hardware, and electricity supplies differ. Document indexing, downloads, idle time, unrecorded work, training, and hardware manufacturing are excluded. The Profile methodology panel exposes the formulas, assumptions, source, and reset control.
 
 Run `node scripts/smoke-vuebits.mjs` only against a dedicated WebView test profile with installed Qwen3 0.6B/1.7B models and a local debugging port. It seeds test history, validates native interactions and usage accounting, then shuts down that test app. Test usage stays with that profile.
 
@@ -185,7 +189,7 @@ Capability badges and All compatible / Documents / Images filters describe the a
 
 The document button appears only for a selected, installed document-capable model; the image button appears only for a vision model. Switching to an incompatible model removes pending unsupported attachments.
 
-- Documents: TXT, Markdown, CSV, JSON, PDF with text, and DOCX. Files are parsed locally; extracted text is supplied as quoted context. Scanned PDFs need OCR beforehand. PDF limit: 40 pages. Text limit: 12,000 characters per document; shorter excerpts may be needed to fit the conversation budget.
+- Documents: TXT, Markdown, CSV, JSON, PDF with text, DOCX, XLSX and PPTX. Files are parsed locally; extracted text is supplied as quoted context. Scanned PDFs need OCR beforehand. PDF limit: 40 pages. Text limit: 12,000 characters per document; shorter excerpts may be needed to fit the conversation budget.
 - Images: PNG, JPEG, and WebP, resized locally to at most 768 pixels on the longest side and sent to the local vision runtime. Image data never goes to a hosted inference endpoint.
 - Up to three attachments per message, including at most one image; 10 MB per source file. Model capability and image URL restrictions are checked again by Rust.
 - Image data stays in the session. If conversation history is enabled, saved chats retain image names and document text, with raw images omitted.

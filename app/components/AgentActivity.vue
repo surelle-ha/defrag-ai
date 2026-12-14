@@ -11,6 +11,8 @@ watch(inspected, (step) => {
   if (!step) inspectedId.value = null
 })
 const names: Record<string, string> = {
+  mcp: 'MCP tool',
+  mcp_discover: 'Find MCP tools',
   clock: 'Current time',
   javascript: 'JavaScript execution',
   python: 'Python execution',

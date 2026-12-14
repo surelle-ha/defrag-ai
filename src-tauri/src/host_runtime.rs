@@ -390,15 +390,15 @@ pub async fn execute_host_run(app: tauri::AppHandle, id: String) -> Result<Value
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProcessResult {
-    ok: bool,
-    exit_code: Option<i32>,
-    stdout: String,
-    stderr: String,
-    timed_out: bool,
-    cancelled: bool,
-    output_limited: bool,
-    elapsed_ms: u128,
+pub(crate) struct ProcessResult {
+    pub(crate) ok: bool,
+    pub(crate) exit_code: Option<i32>,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+    pub(crate) timed_out: bool,
+    pub(crate) cancelled: bool,
+    pub(crate) output_limited: bool,
+    pub(crate) elapsed_ms: u128,
 }
 
 fn execute(run: &PreparedRun, cancel: &AtomicBool) -> Result<Value, String> {
@@ -556,7 +556,7 @@ fn msvc_environment() -> &'static Vec<(String, String)> {
             .collect()
     })
 }
-fn process(
+pub(crate) fn process(
     executable: &Path,
     args: &[String],
     cwd: Option<&Path>,

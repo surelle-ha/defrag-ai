@@ -9,6 +9,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     onmessage = () => {}
   },
 }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }))
 import { useDefrag } from '../../app/composables/useDefrag'
 let app: ReturnType<typeof createApp>
 afterEach(() => {
@@ -40,6 +41,9 @@ it('keeps the model-authored reply and attaches exact runtime output as an app r
   let plans = 0
   const modelReply = 'I completed the computation. Its exact output is attached.'
   rpc.mockImplementation(async (cmd: string, args: any) => {
+    if (cmd === 'mcp_status') return { servers: [], connected: [], tools: [], allowed: [] }
+    if (cmd === 'voice_status') return { ready: false, supported: true }
+    if (cmd === 'updates_check') return { version: '0.9.5', available: false }
     if (cmd === 'engine_status')
       return {
         ready: true,

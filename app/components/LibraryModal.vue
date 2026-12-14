@@ -9,6 +9,7 @@ const r = props.state.rag
 const { status, working, activity, progress, error } = r
 const fileInput = ref<HTMLInputElement>()
 const pendingDelete = ref<LibraryDocument | null>(null)
+const viewing = ref('')
 const panel = ref<HTMLElement>()
 const filter = ref('')
 watch(
@@ -56,7 +57,7 @@ onMounted(() => {
   <div
     class="library-backdrop"
     @click.self="emit('close')"
-    @keydown.esc.stop="!pendingDelete && emit('close')"
+    @keydown.esc.stop="!pendingDelete && !viewing && emit('close')"
   >
     <section
       ref="panel"
@@ -106,9 +107,14 @@ onMounted(() => {
           </button>
         </div>
         <p class="setting-caption">
-          PDF, DOCX, TXT, Markdown, CSV, JSON · up to 20 MB each. Scanned PDFs need OCR. The first
-          import downloads a verified 37 MB embedding model; searches then work offline. BGE small
-          is optimized for English.
+          PDF, DOCX, XLSX, PPTX, TXT, Markdown, CSV, JSON · up to 20 MB each. Scanned PDFs need OCR.
+          The first import downloads a verified 37 MB embedding model; searches then work offline.
+          BGE small is optimized for English.
+        </p>
+        <p class="setting-caption">
+          Workbook preview/search: up to 50 sheets, 1,000 rows and 100 columns per sheet.
+          Presentation preview/search: up to 200 slides. Formula results use saved values; slide
+          layout and animations are not reproduced.
         </p>
         <div v-if="working" class="library-progress" role="status">
           <span>{{ activity }}</span><progress :value="progress" max="100" />
@@ -129,7 +135,13 @@ onMounted(() => {
         >
           <FileText :size="20" />
           <div>
-            <strong>{{ doc.name }}</strong><small
+            <button
+              type="button"
+              class="document-name-button"
+              :aria-label="`View ${doc.name}`"
+              @click="viewing = doc.id"
+            >
+              {{ doc.name }}</button><small
               >{{ (doc.size / 1024).toFixed(0) }} KB · {{ doc.chunks }} passages ·
               {{ doc.status }}</small
             >
@@ -168,5 +180,6 @@ onMounted(() => {
       @cancel="pendingDelete = null"
       @confirm="confirmDelete"
     />
+    <DocumentViewer v-if="viewing" :id="viewing" @close="viewing = ''" />
   </div>
 </template>

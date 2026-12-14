@@ -251,9 +251,15 @@ importers:
       '@tauri-apps/api':
         specifier: ^2.13.0
         version: 2.13.0
+      '@zip.js/zip.js':
+        specifier: ^2.25.1
+        version: 2.25.1
       animejs:
         specifier: ^5.0.1
         version: 5.0.1
+      docx-preview:
+        specifier: ^0.4.1
+        version: 0.4.1
       dompurify:
         specifier: ^3.3.3
         version: 3.5.1
@@ -2698,6 +2704,13 @@ packages:
       }
     engines: { node: '>=10.0.0' }
 
+  '@zip.js/zip.js@2.25.1':
+    resolution:
+      {
+        integrity: sha512-/ZRBU5LNmnmj/4SGnvSmYe5UMavqeOg4MvfoMhAr0CRQGpRITwOJ8QD+9ppCIEkuzXJVDz0pIc8ZHCXoKCio1Q==,
+      }
+    engines: { bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0' }
+
   abbrev@3.0.1:
     resolution:
       {
@@ -3396,6 +3409,12 @@ packages:
     resolution:
       {
         integrity: sha512-R0bRerYzy/EZP6QzD3Hkl6JjUDA1Mnn+pd928w0nWjPzihnbAR6dcjGJGiRyznj5E4S1duEKzWrTqw02DPcdzg==,
+      }
+
+  docx-preview@0.4.1:
+    resolution:
+      {
+        integrity: sha512-Dv4g+LeE0swHpPvNC0lAT0YsR5Zq5pAxw7d3vHQ8EChBLgIrqqe9VPL5nVt2HBJap8bEZbXUI0TJob7kBeNU9w==,
       }
 
   dompurify@3.5.1:
@@ -7853,6 +7872,8 @@ snapshots:
 
   '@xmldom/xmldom@0.8.15': {}
 
+  '@zip.js/zip.js@2.25.1': {}
+
   abbrev@3.0.1: {}
 
   abort-controller@3.0.0:
@@ -8201,6 +8222,10 @@ snapshots:
   devalue@6.0.4: {}
 
   dingbat-to-unicode@1.0.2: {}
+
+  docx-preview@0.4.1:
+    dependencies:
+      jszip: 3.10.2
 
   dompurify@3.5.1:
     optionalDependencies:

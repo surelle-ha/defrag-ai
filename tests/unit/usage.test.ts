@@ -13,6 +13,8 @@ describe('usage impact estimates', () => {
       localGrams: 4,
       cloudGrams: 2,
       avoidedGrams: -2,
+      queries: 10,
+      breakEvenSeconds: 360,
     })
     expect(estimateImpact({ seconds: 0, replyRequests: 0 }, DEFAULT_IMPACT).avoidedGrams).toBe(0)
   })

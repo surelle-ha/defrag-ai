@@ -3,14 +3,18 @@ mod agent;
 mod ai;
 mod desktop_files;
 mod device;
+mod downloads;
 mod file_workspace;
 mod host_runtime;
 mod keyword_search;
+mod mcp;
 mod memory;
 mod rag;
 #[cfg(windows)]
 mod taskbar;
+mod updates;
 mod usage;
+mod voice;
 mod web;
 use serde::Serialize;
 use std::sync::Mutex;
@@ -94,6 +98,8 @@ fn toggle_window(window: &WebviewWindow) {
 
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
+    app.state::<mcp::Mcp>().shutdown();
+    app.state::<voice::Voice>().shutdown();
     app.state::<host_runtime::HostRuntimes>().shutdown();
     app.state::<ai::Inference>().shutdown();
     app.state::<rag::Rag>().shutdown();
@@ -101,6 +107,7 @@ fn quit_app(app: tauri::AppHandle) {
 }
 
 pub fn run() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
         .manage(WindowState {
             shortcut_error: Mutex::new(None),
@@ -121,6 +128,9 @@ pub fn run() {
             app.manage(web::WebSearch::new(app.handle())?);
             app.manage(usage::Usage::new(app.handle())?);
             app.manage(memory::Notebook::new(app.handle())?);
+            app.manage(mcp::Mcp::new(app.handle())?);
+            app.manage(voice::Voice::new(app.handle())?);
+            app.manage(updates::Updates::new(app.handle())?);
             app.manage(file_workspace::FileWorkspace::new(app.handle())?);
             let window = app
                 .get_webview_window("main")
@@ -207,12 +217,29 @@ pub fn run() {
             file_workspace::prepare_file_edit,
             file_workspace::apply_file_change,
             usage::usage_status,
+            updates::updates_check,
+            updates::updates_download,
+            updates::updates_install,
+            voice::voice_status,
+            voice::voice_setup,
+            voice::voice_transcribe,
+            voice::voice_cancel,
+            mcp::mcp_status,
+            mcp::mcp_save,
+            mcp::mcp_remove,
+            mcp::mcp_connect,
+            mcp::mcp_disconnect,
+            mcp::mcp_revoke,
+            mcp::mcp_prepare,
+            mcp::mcp_cancel,
+            mcp::mcp_call,
             memory::read_memory,
             memory::write_memory,
             usage::sync_usage,
             rag::rag_status,
             rag::rag_setup,
             rag::rag_import,
+            rag::rag_document,
             rag::rag_reindex,
             rag::rag_delete,
             rag::rag_search,
@@ -237,6 +264,8 @@ pub fn run() {
         .expect("Defrag AI could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<mcp::Mcp>().shutdown();
+                app.state::<voice::Voice>().shutdown();
                 app.state::<host_runtime::HostRuntimes>().shutdown();
                 app.state::<ai::Inference>().shutdown();
                 app.state::<rag::Rag>().shutdown();

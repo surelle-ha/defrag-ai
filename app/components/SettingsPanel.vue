@@ -78,6 +78,8 @@ const items = [
       { value: 'rag', label: 'RAG Engine', icon: Database },
       { value: 'web', label: 'Web search', icon: Globe },
       { value: 'agent', label: 'Tools & agent', icon: Workflow },
+      { value: 'mcp', label: 'MCP connections', icon: Workflow },
+      { value: 'voice', label: 'Voice input', icon: MessageSquare },
       { value: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
       { value: 'memories', label: 'Memories', icon: Brain },
       { value: 'about', label: 'About', icon: Info },
@@ -174,7 +176,9 @@ onMounted(async () => {
           {{ error
           }}<button aria-label="Dismiss error" @click="error = ''"><X :size="14" /></button>
         </div>
-        <template v-if="category === 'models'">
+        <McpSettings v-if="category === 'mcp'" :state="d.mcp" :native="native" />
+        <VoiceSettings v-else-if="category === 'voice'" :state="d.voice" :native="native" />
+        <template v-else-if="category === 'models'">
           <div v-if="device" class="device-summary">
             <Cpu :size="17" />
             <div>
@@ -565,11 +569,19 @@ onMounted(async () => {
             <strong>Defrag AI</strong><span>Version {{ appVersion }}</span>
             <p>A local space for conversations, documents, and images.</p>
           </div>
+          <UpdateSettings
+            :state="d.updates"
+            :native="native"
+            :busy="
+              busy || d.voice.recording.value || d.voice.transcribing.value || d.mcp.working.value
+            "
+          />
           <div class="about-credits">
             <h4>Made with Vue Bits</h4>
             <p>
               Thanks to Vue Bits for TextType, SpotlightCard, PromptBar, LatticeLoader, ThoughtLine,
-              SwipeToast, Stepper, and BranchedMenu. Adapted for this local workspace.
+              SwipeToast, Stepper, BranchedMenu, StatusMark, and VoicePill. Adapted for this local
+              workspace.
             </p>
             <button
               class="secondary-button"
